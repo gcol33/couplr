@@ -410,7 +410,7 @@ TEST_CASE("Ball tree - a metric no ball bounds gets no tree") {
 TEST_CASE("Ball tree - a covariance with no whitening gets no tree") {
     std::vector<double> singular(9, 0.0);
     std::vector<double> factor;
-    REQUIRE_FALSE(lap::cholesky_lower(singular, 3, factor));
+    REQUIRE_FALSE(lap::plain::cholesky_lower(singular, 3, factor));
 
     // Rank one: the first pivot is fine and the second is zero.
     const std::vector<double> x = {1.0, 2.0};
@@ -421,7 +421,7 @@ TEST_CASE("Ball tree - a covariance with no whitening gets no tree") {
                                                             x[static_cast<std::size_t>(j)];
         }
     }
-    REQUIRE_FALSE(lap::cholesky_lower(rank_one, 2, factor));
+    REQUIRE_FALSE(lap::plain::cholesky_lower(rank_one, 2, factor));
 
     std::mt19937 rng(3);
     lap::LazyCostMatrix src(random_coords(5, 2, rng), random_coords(40, 2, rng), 2,

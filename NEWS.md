@@ -1,5 +1,23 @@
 # couplr 2.0.1
 
+## Memory
+
+* **Implicit mode stores a pair as a column index and a cost.** The flow
+  network kept every stored pair as a full arc (tail, head, bounds, cost)
+  with a copy of its row and column, and each solve built a residual graph
+  with two more entries per pair. Pairs now live in one per-row store, the
+  flow on them is a byte per pair, and the solver reads the residual graph
+  of the pair arcs from that store and from a list of the pairs that carry
+  flow. On the NHANES smokers against never-smokers problem (5,249 by
+  15,122, 441,155 stored pairs, Windows) the peak working set of the solve
+  fell from 62 MB to 19 MB above its start, and what stays allocated between
+  rounds is about 19 bytes per stored pair. The re-seeding round no longer
+  holds its per-row lists while the candidate set grows, and new pairs join
+  the store without an intermediate copy.
+* Where several matchings are optimal, implicit mode can return a different
+  one of them than 2.0.0: new pairs now join their row in column order
+  rather than the end of the store, which changes the order ties are met in.
+
 ## Certificates
 
 * **`potentials()` of an implicit-mode result returns the potentials its

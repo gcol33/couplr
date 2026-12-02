@@ -33,7 +33,7 @@ struct PRPhase {
     int64_t n_relabels  = 0;
 
     std::vector<double>  potential;  // gauged like FlowResult::potential
-    std::vector<int64_t> flow;       // aligned to prob.arcs
+    FlowVector           flow;       // aligned to the problem's arc ids
 };
 
 // The per-phase record of one solve, and the eps the first phase started at.

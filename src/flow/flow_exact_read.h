@@ -46,27 +46,10 @@ struct PairArcs {
     std::vector<int32_t> right_node;   // per right unit
 };
 
-// Every arc's cost as the network stores it, which is a double and therefore
-// its own exact value.
-class StoredArcCosts {
-public:
-    explicit StoredArcCosts(const FlowProblem& prob) : prob_(prob) {}
-    exact::Approximation approximation(std::size_t a) const {
-        return exact::Approximation{prob_.arcs[a].cost, 0.0};
-    }
-    exact::Expansion exact(std::size_t a) const {
-        const double c = prob_.arcs[a].cost;
-        return c == 0.0 ? exact::Expansion() : exact::Expansion{c};
-    }
-
-private:
-    const FlowProblem& prob_;
-};
-
 struct ExactRead {
     // The flow, after any negative cycle the exact costs showed was cancelled,
     // and how many were.
-    std::vector<int64_t> flow;
+    FlowVector flow;
     int64_t n_cancelled = 0;
     // The flow is optimal over the arcs held, exactly, and `pi` is its
     // recovered potentials; otherwise `pi` is the solver's.
@@ -80,10 +63,9 @@ struct ExactRead {
 };
 
 // `flow` and `potential` are the solver's answer to the network.
-inline ExactRead exact_flow_read(const FlowProblem& prob, const std::vector<int64_t>& flow,
+inline ExactRead exact_flow_read(const FlowProblem& prob, const FlowVector& flow,
                                  const std::vector<double>& potential, const PairArcs& pairs) {
     ExactRead out;
-    const StoredArcCosts cost(prob);
     out.flow = flow;
     exact::ShortestPaths paths;
     for (;;) {
@@ -101,7 +83,7 @@ inline ExactRead exact_flow_read(const FlowProblem& prob, const std::vector<int6
             if (potential[v] != 0.0) out.pi[v].push_back(potential[v]);
         }
     }
-    out.bound = exact_dual_objective(prob, out.pi, cost);
+    out.bound = exact_dual_objective(prob, out.pi);
 
     // A pair arc left_node -> right_node reduces to cost + pi(left) - pi(right),
     // which is cost - U_i - V_j for U_i = -pi(left) and V_j = pi(right).

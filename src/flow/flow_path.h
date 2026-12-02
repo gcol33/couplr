@@ -178,7 +178,7 @@ PathResult solve_path(Source& src, FlowProblem& prob, CandidateSet& cand,
         }
 
         pt.candidate_edges = res.candidate_edges;
-        pt.block_arcs      = prob.block_arcs.empty() ? 0 : prob.block_arcs[0].n_arcs;
+        pt.block_arcs      = prob.n_block_arcs();
         pt.pairs_added     = res.candidate_edges - pairs_before;
         pt.edges_evaluated = res.edges_evaluated - evaluated_before;
         pairs_before       = res.candidate_edges;

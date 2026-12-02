@@ -399,7 +399,7 @@ enum class ShortfallAnswer {
 // put back on the solver's gauge, and the total is read off the repaired flow.
 // A master that needed no cancelling is left as the solver returned it.
 inline void exact_master(const FlowProblem& prob, FlowResult& master) {
-    std::vector<int64_t> flow = master.flow;
+    FlowVector flow = master.flow;
     int64_t n_cancelled = 0;
     exact::ShortestPaths paths;
     for (;;) {
@@ -417,11 +417,7 @@ inline void exact_master(const FlowProblem& prob, FlowResult& master) {
     for (std::size_t v = 0; v < n; ++v) {
         master.potential[v] = exact::approximate(paths.dist[v]).value - gauge;
     }
-    ::lap::detail::CompensatedSum total;
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        total.add(plain::times(prob.arcs[a].cost, static_cast<double>(master.flow[a])));
-    }
-    master.total_cost = total.value();
+    master.total_cost = flow_cost(prob, master.flow);
 }
 
 template <class Source, class Policy>
@@ -447,7 +443,7 @@ void run_rounds(const Source& src, FlowProblem& prob, CandidateSet& cand,
         ImplicitRound rec;
         rec.round = round;
         rec.candidate_pairs = cand.n_arcs();
-        rec.block_arcs = prob.block_arcs[0].n_arcs;
+        rec.block_arcs = prob.n_block_arcs();
 
         const Clock::time_point t_master = Clock::now();
         FlowResult master = solve_min_cost_flow(prob, flow_opts);
@@ -883,7 +879,7 @@ struct Transposition<LazyCostMatrix> {
 struct DesignResult : ImplicitSearch {
     // Aligned to the problem's arcs, which `prob` holds after the call, and one
     // potential per node in the solver's gauge. Empty when no master was solved.
-    std::vector<int64_t> flow;
+    FlowVector flow;
     std::vector<double>  potential;
     double  total_cost    = 0.0;
     int64_t flow_sent     = 0;
@@ -914,28 +910,14 @@ namespace implicit_detail {
 // Which nodes a flow can still reach from the excess it left unplaced, over the
 // residual graph of the arcs the problem holds.
 inline std::vector<char> residual_reach(const FlowProblem& prob,
-                                        const std::vector<int64_t>& flow) {
+                                        const FlowVector& flow) {
     const int32_t n = prob.n_nodes;
-    const std::size_t n_arcs = prob.arcs.size();
     std::vector<int64_t> left(prob.supply.begin(), prob.supply.end());
-    std::vector<int32_t> deg(static_cast<std::size_t>(n) + 1, 0);
-    for (std::size_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[a];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
         left[static_cast<std::size_t>(arc.tail)] -= flow[a];
         left[static_cast<std::size_t>(arc.head)] += flow[a];
-        ++deg[static_cast<std::size_t>(arc.tail) + 1];
-        ++deg[static_cast<std::size_t>(arc.head) + 1];
-    }
-    for (int32_t v = 0; v < n; ++v) {
-        deg[static_cast<std::size_t>(v) + 1] += deg[static_cast<std::size_t>(v)];
-    }
-    std::vector<std::size_t> adj(2 * n_arcs);
-    std::vector<int32_t> cursor(deg.begin(), deg.end() - 1);
-    for (std::size_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[a];
-        adj[static_cast<std::size_t>(cursor[static_cast<std::size_t>(arc.tail)]++)] = a;
-        adj[static_cast<std::size_t>(cursor[static_cast<std::size_t>(arc.head)]++)] = a;
-    }
+    });
+    const flow_exact_detail::ResidualView view(prob, flow);
 
     std::vector<char> reached(static_cast<std::size_t>(n), 0);
     std::vector<int32_t> queue;
@@ -947,17 +929,11 @@ inline std::vector<char> residual_reach(const FlowProblem& prob,
     }
     for (std::size_t q = 0; q < queue.size(); ++q) {
         const int32_t v = queue[q];
-        for (int32_t k = deg[static_cast<std::size_t>(v)];
-             k < deg[static_cast<std::size_t>(v) + 1]; ++k) {
-            const std::size_t a = adj[static_cast<std::size_t>(k)];
-            const FlowArc& arc = prob.arcs[a];
-            int32_t to = -1;
-            if (arc.tail == v && flow[a] < arc.upper) to = arc.head;
-            else if (arc.head == v && flow[a] > arc.lower) to = arc.tail;
-            if (to < 0 || reached[static_cast<std::size_t>(to)]) continue;
+        view.out_arcs(v, [&](int32_t to, double, int64_t) {
+            if (reached[static_cast<std::size_t>(to)]) return;
             reached[static_cast<std::size_t>(to)] = 1;
             queue.push_back(to);
-        }
+        });
     }
     return reached;
 }
@@ -965,17 +941,16 @@ inline std::vector<char> residual_reach(const FlowProblem& prob,
 // The flow a problem's lower bounds require and the part of it `flow` places,
 // counted from the problem rather than from the start a solve was given. A solve
 // reports both relative to its starting flow, which a warm start moves.
-inline void placed_value(const FlowProblem& prob, const std::vector<int64_t>& flow,
+inline void placed_value(const FlowProblem& prob, const FlowVector& flow,
                          int64_t& sent, int64_t& required) {
     std::vector<int64_t> d0(prob.supply.begin(), prob.supply.end());
     std::vector<int64_t> left(prob.supply.begin(), prob.supply.end());
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        const FlowArc& arc = prob.arcs[a];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
         d0[static_cast<std::size_t>(arc.tail)] -= arc.lower;
         d0[static_cast<std::size_t>(arc.head)] += arc.lower;
         left[static_cast<std::size_t>(arc.tail)] -= flow[a];
         left[static_cast<std::size_t>(arc.head)] += flow[a];
-    }
+    });
     required = 0;
     int64_t unplaced = 0;
     for (std::size_t v = 0; v < d0.size(); ++v) {

@@ -162,23 +162,26 @@ FeasibilityRound feasibility_round(const Source& src, CandidateSet& cand, int wi
     for (int64_t j : out.witness.cols) in_cols[static_cast<std::size_t>(j)] = 1;
 
     const std::vector<int64_t>& rows = out.witness.rows;
-    detail::RowTopK keep(static_cast<int64_t>(rows.size()), width);
 
     // Cheapest first, which is the k-nearest seed the ladder was standing in
-    // for, taken over the columns that can repair the deficiency.
-    RowScanWork work;
-    for (std::size_t t = 0; t < rows.size(); ++t) {
-        search.cheapest_outside(src, rows[t], in_cols, keep,
-                                static_cast<int64_t>(t), work);
-    }
-    out.n_scanned = work.n_scanned;
-    out.n_evaluated = work.n_evaluated;
-    cand.note_evaluated(out.n_evaluated);
-
+    // for, taken over the columns that can repair the deficiency. The per-row
+    // lists are let go once they are read, before the candidate set grows.
     std::vector<CandidateSet::Pair> want;
-    keep.emit([&](int32_t t, int32_t j, double) {
-        want.emplace_back(static_cast<int32_t>(rows[static_cast<std::size_t>(t)]), j);
-    });
+    {
+        detail::RowTopK keep(static_cast<int64_t>(rows.size()), width);
+        RowScanWork work;
+        for (std::size_t t = 0; t < rows.size(); ++t) {
+            search.cheapest_outside(src, rows[t], in_cols, keep,
+                                    static_cast<int64_t>(t), work);
+        }
+        out.n_scanned = work.n_scanned;
+        out.n_evaluated = work.n_evaluated;
+        cand.note_evaluated(out.n_evaluated);
+
+        keep.emit([&](int32_t t, int32_t j, double) {
+            want.emplace_back(static_cast<int32_t>(rows[static_cast<std::size_t>(t)]), j);
+        });
+    }
 
     if (want.empty()) {
         // Nothing outside N(S) is admissible to any row of S, so the witness the

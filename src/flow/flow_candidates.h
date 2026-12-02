@@ -8,10 +8,10 @@
 // path sweeps the same set across a sequence of problems. So the set is its own
 // object rather than a field of FlowProblem.
 //
-// It is also a different question from BlockArcRange's. That records where a
-// block's arcs landed in the arc array; this records which pairs are in. The two
-// agree after an expansion and diverge the moment a pair the source forbids is
-// offered, because a forbidden pair is in the candidate set and has no arc.
+// It is also a different question from the block's arcs. Those are the pairs
+// that carry an arc; this records which pairs are in. The two agree after an
+// expansion and diverge the moment a pair the source forbids is offered,
+// because a forbidden pair is in the candidate set and has no arc.
 //
 // Storage is one flat per-row CSR over column indices, held sorted within each
 // row, which is what makes membership a binary search rather than a scan and

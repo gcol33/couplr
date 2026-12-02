@@ -21,9 +21,9 @@
 namespace lap {
 
 struct FlowResult {
-    // Aligned to prob.arcs after expansion, so block_arcs[b].rc reads a matched
-    // pair straight out of it.
-    std::vector<int64_t> flow;
+    // Aligned to the problem's arc ids after expansion: an integer per explicit
+    // arc and a byte per block arc.
+    FlowVector flow;
 
     // One per node, normalized so potential[0] == 0. Potentials are defined up
     // to a constant per connected component; the assignment lowering needs one
@@ -62,7 +62,7 @@ struct FlowResult {
 // the search started from, which together with `labelled` is the shortest-path
 // tree as it stood when the search stopped.
 //
-// `path_arcs` are indices into `prob.arcs`, ordered from `source` to `sink`,
+// `path_arcs` are arc ids of the problem, ordered from `source` to `sink`,
 // and `path_forward[i]` says whether the augmentation pushed along that arc or
 // pushed flow back off it. A search that reached no deficit node reports
 // `sink = -1`, `units = 0` and an empty path; it still carries its labels,
@@ -137,5 +137,9 @@ struct FlowOptions {
 // "infeasible" and with the maximum flow that could be placed.
 FlowResult solve_min_cost_flow(FlowProblem& prob,
                                const FlowOptions& opts = FlowOptions());
+
+// The cost of `flow` over an expanded problem, summed with compensation in arc
+// id order.
+double flow_cost(const FlowProblem& prob, const FlowVector& flow);
 
 }  // namespace lap

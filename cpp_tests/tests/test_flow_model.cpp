@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <random>
 #include <vector>
 
@@ -48,11 +49,11 @@ lap::FlowProblem make_assignment(int64_t nr, int64_t nc,
     prob.supply[static_cast<std::size_t>(lap::FLOW_SINK)]   = -n_match;
 
     for (int64_t i = 0; i < nr; ++i) {
-        prob.arcs.emplace_back(lap::FLOW_SOURCE,
+        prob.explicit_arcs.emplace_back(lap::FLOW_SOURCE,
                                static_cast<int32_t>(lap::FLOW_FIRST_ROW + i), 0, 1, 0.0);
     }
     for (int64_t j = 0; j < nc; ++j) {
-        prob.arcs.emplace_back(static_cast<int32_t>(col_base(nr) + j),
+        prob.explicit_arcs.emplace_back(static_cast<int32_t>(col_base(nr) + j),
                                lap::FLOW_SINK, 0, 1, 0.0);
     }
 
@@ -72,12 +73,11 @@ std::vector<int> matching_of(const lap::FlowProblem& prob, const lap::FlowResult
                              int64_t nr) {
     std::vector<int> match(static_cast<std::size_t>(nr), -1);
     REQUIRE(prob.block_arcs.size() == 1u);
-    const lap::BlockArcRange& range = prob.block_arcs[0];
-    for (int64_t k = 0; k < range.n_arcs; ++k) {
-        if (res.flow[static_cast<std::size_t>(range.first_arc + k)] <= 0) continue;
-        const auto rc = range.rc[static_cast<std::size_t>(k)];
-        match[static_cast<std::size_t>(rc.first)] = static_cast<int>(rc.second);
-    }
+    const int64_t first = lap::block_first_arc(prob, 0);
+    lap::for_each_block_arc(prob, 0, [&](int64_t k, int32_t i, int32_t j, double) {
+        if (res.flow[first + k] <= 0) return;
+        match[static_cast<std::size_t>(i)] = static_cast<int>(j);
+    });
     return match;
 }
 
@@ -125,16 +125,16 @@ lap::FlowProblem make_two_assignments(int64_t nr_a, int64_t nc_a,
     prob.supply[static_cast<std::size_t>(lap::FLOW_SINK)]   = -(nr_a + nr_b);
 
     for (int64_t i = 0; i < nr_a; ++i) {
-        prob.arcs.emplace_back(lap::FLOW_SOURCE, static_cast<int32_t>(row_a + i), 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(lap::FLOW_SOURCE, static_cast<int32_t>(row_a + i), 0, 1, 0.0);
     }
     for (int64_t j = 0; j < nc_a; ++j) {
-        prob.arcs.emplace_back(static_cast<int32_t>(col_a + j), lap::FLOW_SINK, 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(static_cast<int32_t>(col_a + j), lap::FLOW_SINK, 0, 1, 0.0);
     }
     for (int64_t i = 0; i < nr_b; ++i) {
-        prob.arcs.emplace_back(lap::FLOW_SOURCE, static_cast<int32_t>(row_b + i), 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(lap::FLOW_SOURCE, static_cast<int32_t>(row_b + i), 0, 1, 0.0);
     }
     for (int64_t j = 0; j < nc_b; ++j) {
-        prob.arcs.emplace_back(static_cast<int32_t>(col_b + j), lap::FLOW_SINK, 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(static_cast<int32_t>(col_b + j), lap::FLOW_SINK, 0, 1, 0.0);
     }
 
     lap::BipartiteBlock blk;
@@ -154,29 +154,43 @@ lap::FlowProblem make_two_assignments(int64_t nr_a, int64_t nc_a,
     return prob;
 }
 
+// The (i, j) pairs block b holds, in arc order.
+std::vector<std::pair<int32_t, int32_t>> block_pairs(const lap::FlowProblem& prob,
+                                                     std::size_t b) {
+    std::vector<std::pair<int32_t, int32_t>> rc;
+    lap::for_each_block_arc(prob, b, [&](int64_t, int32_t i, int32_t j, double) {
+        rc.emplace_back(i, j);
+    });
+    return rc;
+}
+
 // The mapping every reader of a solved flow relies on: block b's arc
-// first_arc + k is the pair rc[k], priced by the block's own cost source.
+// block_first_arc + k is the pair at position k, priced by the block's own
+// cost source.
 void require_block_aligned(const lap::FlowProblem& prob, std::size_t b,
                            const lap::CostMatrix& c) {
-    const lap::BlockArcRange& range  = prob.block_arcs[b];
-    const lap::BipartiteBlock& blk   = prob.blocks[b];
-    REQUIRE(static_cast<int64_t>(range.rc.size()) == range.n_arcs);
-    REQUIRE(range.first_arc >= 0);
-    REQUIRE(range.first_arc + range.n_arcs <= static_cast<int64_t>(prob.arcs.size()));
+    const lap::BlockArcs& arcs     = *prob.block_arcs[b];
+    const lap::BipartiteBlock& blk = prob.blocks[b];
+    const int64_t first = lap::block_first_arc(prob, b);
+    REQUIRE(arcs.nrow() == blk.costs->nrow());
+    REQUIRE(static_cast<int64_t>(arcs.cost.size()) == arcs.n_arcs());
+    REQUIRE(first >= static_cast<int64_t>(prob.explicit_arcs.size()));
+    REQUIRE(first + arcs.n_arcs() <= prob.n_arcs());
 
-    for (int64_t k = 0; k < range.n_arcs; ++k) {
-        const auto rc = range.rc[static_cast<std::size_t>(k)];
-        const lap::FlowArc& arc =
-            prob.arcs[static_cast<std::size_t>(range.first_arc + k)];
-        INFO("block " << b << " arc " << k << " pair (" << rc.first << ", "
-             << rc.second << ")");
-        REQUIRE(c.allowed(rc.first, rc.second));
-        REQUIRE(arc.tail == blk.row_base + rc.first);
-        REQUIRE(arc.head == blk.col_base + rc.second);
-        REQUIRE(arc.cost == Approx(c.at(rc.first, rc.second)));
-    }
+    int64_t visited = 0;
+    lap::for_each_block_arc(prob, b, [&](int64_t k, int32_t i, int32_t j, double cost) {
+        const lap::FlowArc arc = lap::arc_at(prob, first + k);
+        INFO("block " << b << " arc " << k << " pair (" << i << ", " << j << ")");
+        REQUIRE(k == visited++);
+        REQUIRE(c.allowed(i, j));
+        REQUIRE(arc.tail == blk.row_base + i);
+        REQUIRE(arc.head == blk.col_base + j);
+        REQUIRE(arc.cost == Approx(c.at(i, j)));
+        REQUIRE(cost == arc.cost);
+    });
+    REQUIRE(visited == arcs.n_arcs());
 
-    std::vector<std::pair<int32_t, int32_t>> seen = range.rc;
+    std::vector<std::pair<int32_t, int32_t>> seen = block_pairs(prob, b);
     std::sort(seen.begin(), seen.end());
     REQUIRE(std::adjacent_find(seen.begin(), seen.end()) == seen.end());
 }
@@ -226,7 +240,7 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {3, -2};
-        prob.arcs.emplace_back(0, 1, 0, 5, 1.0);
+        prob.explicit_arcs.emplace_back(0, 1, 0, 5, 1.0);
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
     }
 
@@ -241,13 +255,13 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {1, -1};
-        prob.arcs.emplace_back(0, 7, 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(0, 7, 0, 1, 0.0);
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
 
         lap::FlowProblem neg;
         neg.n_nodes = 2;
         neg.supply = {1, -1};
-        neg.arcs.emplace_back(-1, 1, 0, 1, 0.0);
+        neg.explicit_arcs.emplace_back(-1, 1, 0, 1, 0.0);
         REQUIRE_THROWS_AS(lap::validate(neg), lap::DimensionException);
     }
 
@@ -255,7 +269,7 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {1, -1};
-        prob.arcs.emplace_back(0, 1, 4, 2, 0.0);
+        prob.explicit_arcs.emplace_back(0, 1, 4, 2, 0.0);
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
     }
 
@@ -263,7 +277,7 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {1, -1};
-        prob.arcs.emplace_back(0, 1, -1, 2, 0.0);
+        prob.explicit_arcs.emplace_back(0, 1, -1, 2, 0.0);
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
     }
 
@@ -271,7 +285,7 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {1, -1};
-        prob.arcs.emplace_back(0, 1, 0, 2,
+        prob.explicit_arcs.emplace_back(0, 1, 0, 2,
                                std::numeric_limits<double>::infinity());
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
     }
@@ -280,7 +294,7 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {1, -1};
-        prob.arcs.emplace_back(0, 1, 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(0, 1, 0, 1, 0.0);
         prob.warm_potential = {0.0, 0.0, 0.0};
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
     }
@@ -289,8 +303,8 @@ TEST_CASE("Flow validation rejects malformed problems", "[flow][validate]") {
         lap::FlowProblem prob;
         prob.n_nodes = 2;
         prob.supply = {1, -1};
-        prob.arcs.emplace_back(0, 1, 0, 1, 0.0);
-        prob.warm_flow = {0, 0, 0};
+        prob.explicit_arcs.emplace_back(0, 1, 0, 1, 0.0);
+        prob.warm_flow = lap::FlowVector(3, 0);
         REQUIRE_THROWS_AS(lap::validate(prob), lap::DimensionException);
     }
 
@@ -412,7 +426,7 @@ struct BruteShort {
 };
 
 BruteShort brute_short_flow(const lap::FlowProblem& prob) {
-    const std::size_t m = prob.arcs.size();
+    const std::size_t m = prob.explicit_arcs.size();
     BruteShort best;
     best.value = -1;
     for (std::uint32_t mask = 0; mask < (std::uint32_t{1} << m); ++mask) {
@@ -420,9 +434,9 @@ BruteShort brute_short_flow(const lap::FlowProblem& prob) {
         double cost = 0.0;
         for (std::size_t a = 0; a < m; ++a) {
             if (!((mask >> a) & 1u)) continue;
-            out[static_cast<std::size_t>(prob.arcs[a].tail)] += 1;
-            out[static_cast<std::size_t>(prob.arcs[a].head)] -= 1;
-            cost += prob.arcs[a].cost;
+            out[static_cast<std::size_t>(prob.explicit_arcs[a].tail)] += 1;
+            out[static_cast<std::size_t>(prob.explicit_arcs[a].head)] -= 1;
+            cost += prob.explicit_arcs[a].cost;
         }
         bool ok = true;
         int64_t value = 0;
@@ -452,11 +466,11 @@ TEST_CASE("A flow that falls short is the cheapest flow of its value",
             prob.n_nodes = 4;
             prob.supply = {1, 1, -1, -1};
             if (dear_first) {
-                prob.arcs.emplace_back(0, 2, 0, 1, 10.0);
-                prob.arcs.emplace_back(1, 2, 0, 1, 1.0);
+                prob.explicit_arcs.emplace_back(0, 2, 0, 1, 10.0);
+                prob.explicit_arcs.emplace_back(1, 2, 0, 1, 1.0);
             } else {
-                prob.arcs.emplace_back(1, 2, 0, 1, 1.0);
-                prob.arcs.emplace_back(0, 2, 0, 1, 10.0);
+                prob.explicit_arcs.emplace_back(1, 2, 0, 1, 1.0);
+                prob.explicit_arcs.emplace_back(0, 2, 0, 1, 10.0);
             }
             prob.expanded = true;
             const lap::FlowResult res = lap::solve_min_cost_flow(prob);
@@ -481,7 +495,7 @@ TEST_CASE("A flow that falls short is the cheapest flow of its value",
                 int t = node(rng);
                 int h = node(rng);
                 while (h == t) h = node(rng);
-                prob.arcs.emplace_back(t, h, 0, 1, static_cast<double>(price(rng)));
+                prob.explicit_arcs.emplace_back(t, h, 0, 1, static_cast<double>(price(rng)));
             }
             prob.expanded = true;
             const BruteShort brute = brute_short_flow(prob);
@@ -517,45 +531,49 @@ TEST_CASE("Block expansion skips forbidden pairs and maps (i, j) back",
     lap::SourceOracle<lap::CostMatrix> oracle(c);
 
     lap::FlowProblem prob = make_assignment(3, 4, &oracle, 3);
-    const std::size_t n_structural = prob.arcs.size();  // 3 source + 4 sink
+    const std::size_t n_structural = prob.explicit_arcs.size();  // 3 source + 4 sink
 
     lap::expand_blocks(prob);
 
     REQUIRE(prob.expanded);
     REQUIRE(prob.block_arcs.size() == 1u);
-    const lap::BlockArcRange& range = prob.block_arcs[0];
+    const lap::BlockArcs& arcs = *prob.block_arcs[0];
+    const int64_t first = lap::block_first_arc(prob, 0);
 
-    REQUIRE(range.first_arc == static_cast<int64_t>(n_structural));
-    REQUIRE(range.n_arcs == 9);  // 12 pairs less the 3 forbidden ones
-    REQUIRE(range.rc.size() == 9u);
-    REQUIRE(prob.arcs.size() == n_structural + 9u);
+    REQUIRE(first == static_cast<int64_t>(n_structural));
+    REQUIRE(arcs.n_arcs() == 9);  // 12 pairs less the 3 forbidden ones
+    REQUIRE(arcs.cost.size() == 9u);
+    REQUIRE(prob.n_arcs() == static_cast<int64_t>(n_structural) + 9);
 
-    for (int64_t k = 0; k < range.n_arcs; ++k) {
-        const auto rc = range.rc[static_cast<std::size_t>(k)];
-        const lap::FlowArc& arc = prob.arcs[static_cast<std::size_t>(range.first_arc + k)];
-        REQUIRE(c.allowed(rc.first, rc.second));
-        REQUIRE(arc.tail == lap::FLOW_FIRST_ROW + rc.first);
-        REQUIRE(arc.head == col_base(3) + rc.second);
-        REQUIRE(arc.cost == Approx(c.at(rc.first, rc.second)));
+    lap::for_each_block_arc(prob, 0, [&](int64_t k, int32_t i, int32_t j, double) {
+        const lap::FlowArc arc = lap::arc_at(prob, first + k);
+        REQUIRE(c.allowed(i, j));
+        REQUIRE(arc.tail == lap::FLOW_FIRST_ROW + i);
+        REQUIRE(arc.head == col_base(3) + j);
+        REQUIRE(arc.cost == Approx(c.at(i, j)));
         REQUIRE(arc.lower == 0);
         REQUIRE(arc.upper == 1);
-    }
+    });
 
     SECTION("a second expansion changes nothing") {
-        const std::vector<lap::FlowArc> before_arcs = prob.arcs;
-        const int64_t before_first = prob.block_arcs[0].first_arc;
-        const int64_t before_count = prob.block_arcs[0].n_arcs;
+        std::vector<lap::FlowArc> before_arcs;
+        lap::for_each_arc(prob, [&](int64_t, const lap::FlowArc& arc) {
+            before_arcs.push_back(arc);
+        });
+        const int64_t before_first = lap::block_first_arc(prob, 0);
+        const int64_t before_count = prob.block_arcs[0]->n_arcs();
 
         lap::expand_blocks(prob);
 
-        REQUIRE(prob.arcs.size() == before_arcs.size());
+        REQUIRE(prob.n_arcs() == static_cast<int64_t>(before_arcs.size()));
         REQUIRE(prob.block_arcs.size() == 1u);
-        REQUIRE(prob.block_arcs[0].first_arc == before_first);
-        REQUIRE(prob.block_arcs[0].n_arcs == before_count);
+        REQUIRE(lap::block_first_arc(prob, 0) == before_first);
+        REQUIRE(prob.block_arcs[0]->n_arcs() == before_count);
         for (std::size_t a = 0; a < before_arcs.size(); ++a) {
-            REQUIRE(prob.arcs[a].tail == before_arcs[a].tail);
-            REQUIRE(prob.arcs[a].head == before_arcs[a].head);
-            REQUIRE(prob.arcs[a].cost == Approx(before_arcs[a].cost));
+            const lap::FlowArc arc = lap::arc_at(prob, static_cast<int64_t>(a));
+            REQUIRE(arc.tail == before_arcs[a].tail);
+            REQUIRE(arc.head == before_arcs[a].head);
+            REQUIRE(arc.cost == Approx(before_arcs[a].cost));
         }
     }
 }
@@ -602,15 +620,15 @@ TEST_CASE("Subset expansion emits the candidate pairs and nothing else",
     REQUIRE(cand.n_arcs() == 5);
 
     lap::FlowProblem prob = make_assignment(3, 4, &oracle, 3);
-    const std::size_t n_structural = prob.arcs.size();
+    const std::size_t n_structural = prob.explicit_arcs.size();
 
     lap::expand_block_subset(prob, 0, cand);
 
     REQUIRE(prob.expanded);
     REQUIRE(prob.block_arcs.size() == 1u);
-    REQUIRE(prob.block_arcs[0].first_arc == static_cast<int64_t>(n_structural));
-    REQUIRE(prob.block_arcs[0].n_arcs == 4);
-    REQUIRE(prob.arcs.size() == n_structural + 4u);
+    REQUIRE(lap::block_first_arc(prob, 0) == static_cast<int64_t>(n_structural));
+    REQUIRE(prob.block_arcs[0]->n_arcs() == 4);
+    REQUIRE(prob.n_arcs() == static_cast<int64_t>(n_structural) + 4);
     require_block_aligned(prob, 0, c);
 
     // Row-major, ascending within a row, which is the order the full expansion
@@ -618,7 +636,7 @@ TEST_CASE("Subset expansion emits the candidate pairs and nothing else",
     const std::vector<std::pair<int32_t, int32_t>> expected = {
         {0, 0}, {0, 3}, {1, 2}, {2, 0}
     };
-    REQUIRE(prob.block_arcs[0].rc == expected);
+    REQUIRE(block_pairs(prob, 0) == expected);
 }
 
 TEST_CASE("A restricted master solves the problem its arcs describe",
@@ -648,7 +666,7 @@ TEST_CASE("A restricted master solves the problem its arcs describe",
     const lap::FlowResult dense_res = lap::solve_min_cost_flow(dense);
     REQUIRE(dense_res.status == "optimal");
 
-    REQUIRE(prob.block_arcs[0].n_arcs == dense.block_arcs[0].n_arcs);
+    REQUIRE(prob.block_arcs[0]->n_arcs() == dense.block_arcs[0]->n_arcs());
     REQUIRE(res.total_cost == Approx(dense_res.total_cost).margin(1e-12));
     REQUIRE(matching_of(prob, res, 6) == matching_of(dense, dense_res, 6));
 
@@ -690,8 +708,8 @@ TEST_CASE("Growing the candidate set to the whole grid reaches the dense optimum
     const int64_t added = lap::add_block_arcs(prob, 0, fresh);
     // Every fresh pair became an arc except the one the source forbids.
     REQUIRE(added == static_cast<int64_t>(fresh.size()) - 1);
-    REQUIRE(prob.warm_flow.size() == prob.arcs.size());
-    REQUIRE(prob.block_arcs[0].n_arcs == 69);
+    REQUIRE(prob.warm_flow.size() == prob.n_arcs());
+    REQUIRE(prob.block_arcs[0]->n_arcs() == 69);
     require_block_aligned(prob, 0, c);
 
     const lap::FlowResult grown = lap::solve_min_cost_flow(prob);
@@ -726,9 +744,9 @@ TEST_CASE("Arcs added to one block move the blocks behind it",
     lap::expand_block_subset(prob, 1, b_cand);
     REQUIRE(prob.expanded);
 
-    const int64_t b_first_before = prob.block_arcs[1].first_arc;
-    const int64_t b_count        = prob.block_arcs[1].n_arcs;
-    const std::vector<std::pair<int32_t, int32_t>> b_rc_before = prob.block_arcs[1].rc;
+    const int64_t b_first_before = lap::block_first_arc(prob, 1);
+    const int64_t b_count        = prob.block_arcs[1]->n_arcs();
+    const std::vector<std::pair<int32_t, int32_t>> b_rc_before = block_pairs(prob, 1);
 
     const lap::FlowResult before = lap::solve_min_cost_flow(prob);
     REQUIRE(before.status == "optimal");
@@ -740,10 +758,10 @@ TEST_CASE("Arcs added to one block move the blocks behind it",
     const int64_t added = lap::add_block_arcs(prob, 0, fresh);
     REQUIRE(added == static_cast<int64_t>(fresh.size()));
 
-    REQUIRE(prob.warm_flow.size() == prob.arcs.size());
-    REQUIRE(prob.block_arcs[1].first_arc == b_first_before + added);
-    REQUIRE(prob.block_arcs[1].n_arcs == b_count);
-    REQUIRE(prob.block_arcs[1].rc == b_rc_before);
+    REQUIRE(prob.warm_flow.size() == prob.n_arcs());
+    REQUIRE(lap::block_first_arc(prob, 1) == b_first_before + added);
+    REQUIRE(prob.block_arcs[1]->n_arcs() == b_count);
+    REQUIRE(block_pairs(prob, 1) == b_rc_before);
     require_block_aligned(prob, 0, a);
     require_block_aligned(prob, 1, b);
 
@@ -813,7 +831,8 @@ TEST_CASE("A block grows once its arcs are in, and not before",
     SECTION("a warm start that is already stale is named as stale") {
         lap::FlowProblem prob = make_assignment(3, 4, &oracle, 3);
         lap::expand_block_subset(prob, 0, cand);
-        prob.warm_flow.assign(prob.arcs.size() - 1u, 0);
+        prob.warm_flow = lap::FlowVector(static_cast<int64_t>(prob.explicit_arcs.size()),
+                                         prob.n_block_arcs() - 1);
         REQUIRE_THROWS_AS(lap::add_block_arcs(prob, 0, {{0, 1}}),
                           lap::DimensionException);
     }
@@ -823,7 +842,7 @@ TEST_CASE("A block grows once its arcs are in, and not before",
         lap::expand_block_subset(prob, 0, cand);
         REQUIRE(lap::add_block_arcs(prob, 0, {{0, 1}, {2, 3}}) == 2);
         REQUIRE(prob.warm_flow.empty());
-        REQUIRE(prob.block_arcs[0].n_arcs == 5);
+        REQUIRE(prob.block_arcs[0]->n_arcs() == 5);
         require_block_aligned(prob, 0, c);
     }
 }
@@ -840,15 +859,15 @@ TEST_CASE("A partly expanded problem finishes its remaining blocks in full",
 
     lap::FlowProblem prob = make_two_assignments(4, 5, &a_oracle, 3, 4, &b_oracle);
     lap::expand_block_subset(prob, 0, a_cand);
-    const int64_t a_count = prob.block_arcs[0].n_arcs;
+    const int64_t a_count = prob.block_arcs[0]->n_arcs();
 
     // The solver expands what is left, and leaves the restricted block alone.
     const lap::FlowResult res = lap::solve_min_cost_flow(prob);
     REQUIRE(res.status == "optimal");
     REQUIRE(prob.expanded);
     REQUIRE(prob.block_arcs.size() == 2u);
-    REQUIRE(prob.block_arcs[0].n_arcs == a_count);
-    REQUIRE(prob.block_arcs[1].n_arcs == 12);
+    REQUIRE(prob.block_arcs[0]->n_arcs() == a_count);
+    REQUIRE(prob.block_arcs[1]->n_arcs() == 12);
     require_block_aligned(prob, 0, a);
     require_block_aligned(prob, 1, b);
 }
@@ -912,10 +931,10 @@ TEST_CASE("A lower bound forces a strictly worse optimum", "[flow][solve][lower]
         lap::FlowProblem prob;
         prob.n_nodes = 4;
         prob.supply = {1, -1, 0, 0};
-        prob.arcs.emplace_back(0, 2, 0, 1, 0.0);            // source -> a
-        prob.arcs.emplace_back(0, 3, lower_on_b, 1, 0.0);   // source -> b
-        prob.arcs.emplace_back(2, 1, 0, 1, 1.0);            // a -> sink
-        prob.arcs.emplace_back(3, 1, 0, 1, 10.0);           // b -> sink
+        prob.explicit_arcs.emplace_back(0, 2, 0, 1, 0.0);            // source -> a
+        prob.explicit_arcs.emplace_back(0, 3, lower_on_b, 1, 0.0);   // source -> b
+        prob.explicit_arcs.emplace_back(2, 1, 0, 1, 1.0);            // a -> sink
+        prob.explicit_arcs.emplace_back(3, 1, 0, 1, 10.0);           // b -> sink
         return prob;
     };
 
@@ -961,14 +980,14 @@ TEST_CASE("Minimum group sizes drive the answer away from the free optimum",
         lap::FlowProblem prob;
         prob.n_nodes = 6;
         prob.supply = {2, -2, 0, 0, 0, 0};
-        prob.arcs.emplace_back(0, 2, min_per_centre, 2, 0.0);
-        prob.arcs.emplace_back(0, 3, min_per_centre, 2, 0.0);
-        prob.arcs.emplace_back(2, 4, 0, 1, 1.0);
-        prob.arcs.emplace_back(2, 5, 0, 1, 2.0);
-        prob.arcs.emplace_back(3, 4, 0, 1, 50.0);
-        prob.arcs.emplace_back(3, 5, 0, 1, 60.0);
-        prob.arcs.emplace_back(4, 1, 0, 1, 0.0);
-        prob.arcs.emplace_back(5, 1, 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(0, 2, min_per_centre, 2, 0.0);
+        prob.explicit_arcs.emplace_back(0, 3, min_per_centre, 2, 0.0);
+        prob.explicit_arcs.emplace_back(2, 4, 0, 1, 1.0);
+        prob.explicit_arcs.emplace_back(2, 5, 0, 1, 2.0);
+        prob.explicit_arcs.emplace_back(3, 4, 0, 1, 50.0);
+        prob.explicit_arcs.emplace_back(3, 5, 0, 1, 60.0);
+        prob.explicit_arcs.emplace_back(4, 1, 0, 1, 0.0);
+        prob.explicit_arcs.emplace_back(5, 1, 0, 1, 0.0);
         return prob;
     };
 
@@ -1105,8 +1124,7 @@ namespace {
 // rather than over the part the search happened to walk.
 void require_reduced_costs_consistent(const lap::FlowProblem& prob,
                                       const lap::FlowResult& res, double tol) {
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        const lap::FlowArc& arc = prob.arcs[a];
+    lap::for_each_arc(prob, [&](int64_t a, const lap::FlowArc& arc) {
         const int64_t fa = res.flow[a];
         const double cbar = arc.cost +
                             res.potential[static_cast<std::size_t>(arc.tail)] -
@@ -1116,7 +1134,7 @@ void require_reduced_costs_consistent(const lap::FlowProblem& prob,
              << "] cbar " << cbar);
         if (fa < arc.upper) REQUIRE(cbar >= -tol);
         if (fa > arc.lower) REQUIRE(cbar <= tol);
-    }
+    });
 }
 
 }  // namespace
@@ -1186,11 +1204,11 @@ TEST_CASE("Reduced costs stay consistent on arcs the search never reached",
         lap::FlowProblem prob;
         prob.n_nodes = 5;
         prob.supply = {2, -2, 0, 0, 0};
-        prob.arcs.emplace_back(0, 2, 1, 2, 3.0);
-        prob.arcs.emplace_back(0, 3, 0, 2, 1.0);
-        prob.arcs.emplace_back(2, 1, 0, 2, 0.0);
-        prob.arcs.emplace_back(3, 1, 0, 2, 0.0);
-        prob.arcs.emplace_back(4, 1, 0, 2, 0.0);
+        prob.explicit_arcs.emplace_back(0, 2, 1, 2, 3.0);
+        prob.explicit_arcs.emplace_back(0, 3, 0, 2, 1.0);
+        prob.explicit_arcs.emplace_back(2, 1, 0, 2, 0.0);
+        prob.explicit_arcs.emplace_back(3, 1, 0, 2, 0.0);
+        prob.explicit_arcs.emplace_back(4, 1, 0, 2, 0.0);
 
         const lap::FlowResult res = lap::solve_min_cost_flow(prob);
         REQUIRE(res.status == "optimal");
@@ -1281,12 +1299,14 @@ TEST_CASE("A warm start reproduces the cold answer after a cost perturbation",
             REQUIRE(cold.status == "optimal");
 
             // The arcs are expanded now, so the perturbation and the warm flow
-            // address the same arc array.
-            const int64_t block_first = base.block_arcs[0].first_arc;
-            const int64_t target = block_first + base.block_arcs[0].n_arcs / 2;
+            // address the same arc ids. Copies share their block arcs, so the
+            // perturbed block is a copy of base's that replaces it.
+            const int64_t target = base.block_arcs[0]->n_arcs() / 2;
 
             lap::FlowProblem perturbed = base;
-            perturbed.arcs[static_cast<std::size_t>(target)].cost += delta;
+            auto changed = std::make_shared<lap::BlockArcs>(*base.block_arcs[0]);
+            changed->cost[static_cast<std::size_t>(target)] += delta;
+            perturbed.block_arcs[0] = changed;
 
             lap::FlowProblem warm = perturbed;
             warm.warm_flow = cold.flow;
@@ -1335,8 +1355,9 @@ TEST_CASE("A warm flow outside the arc bounds is rejected", "[flow][solve][warm]
     lap::FlowProblem prob;
     prob.n_nodes = 2;
     prob.supply = {1, -1};
-    prob.arcs.emplace_back(0, 1, 0, 1, 1.0);
-    prob.warm_flow = {7};
+    prob.explicit_arcs.emplace_back(0, 1, 0, 1, 1.0);
+    prob.warm_flow = lap::FlowVector(1, 0);
+    prob.warm_flow.set(0, 7);
     REQUIRE_THROWS_AS(lap::solve_min_cost_flow(prob), lap::DimensionException);
 }
 
@@ -1358,8 +1379,8 @@ TEST_CASE("Empty and zero-demand problems solve trivially", "[flow][solve][edge]
         lap::FlowProblem prob;
         prob.n_nodes = 3;
         prob.supply.assign(3, 0);
-        prob.arcs.emplace_back(0, 1, 0, 4, 2.0);
-        prob.arcs.emplace_back(1, 2, 0, 4, 3.0);
+        prob.explicit_arcs.emplace_back(0, 1, 0, 4, 2.0);
+        prob.explicit_arcs.emplace_back(1, 2, 0, 4, 3.0);
 
         lap::FlowResult res = lap::solve_min_cost_flow(prob);
         REQUIRE(res.status == "optimal");

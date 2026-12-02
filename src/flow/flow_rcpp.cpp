@@ -125,12 +125,12 @@ lap::FlowProblem problem_from_r(int n_nodes,
             count_from_r(supply[v], "a supply");
     }
 
-    prob.arcs.reserve(static_cast<std::size_t>(n_arcs));
+    prob.explicit_arcs.reserve(static_cast<std::size_t>(n_arcs));
     for (R_xlen_t a = 0; a < n_arcs; ++a) {
         if (tail[a] == NA_INTEGER || head[a] == NA_INTEGER) {
             Rcpp::stop("flow model: an arc endpoint is NA");
         }
-        prob.arcs.emplace_back(static_cast<int32_t>(tail[a] - 1),
+        prob.explicit_arcs.emplace_back(static_cast<int32_t>(tail[a] - 1),
                                static_cast<int32_t>(head[a] - 1),
                                count_from_r(lower[a], "an arc lower bound"),
                                count_from_r(upper[a], "an arc upper bound"),
@@ -174,17 +174,26 @@ private:
 // A warm start crosses as counts, on the same terms as a capacity: whole
 // numbers a double holds exactly. An empty vector is a cold start, which is
 // what the FlowProblem's own empty vector already means.
-std::vector<int64_t> warm_flow_from_r(const Rcpp::NumericVector& warm_flow,
-                                      R_xlen_t n_arcs) {
-    std::vector<int64_t> out;
+lap::FlowVector warm_flow_from_r(const Rcpp::NumericVector& warm_flow,
+                                 R_xlen_t n_arcs) {
+    lap::FlowVector out;
     if (warm_flow.size() == 0) return out;
     if (warm_flow.size() != n_arcs) {
         Rcpp::stop("flow model: warm_flow has %d entries for %d arcs",
                    static_cast<int>(warm_flow.size()), static_cast<int>(n_arcs));
     }
-    out.reserve(static_cast<std::size_t>(n_arcs));
+    out = lap::FlowVector(static_cast<int64_t>(n_arcs), 0);
     for (R_xlen_t a = 0; a < n_arcs; ++a) {
-        out.push_back(count_from_r(warm_flow[a], "a warm flow"));
+        out.set(static_cast<int64_t>(a), count_from_r(warm_flow[a], "a warm flow"));
+    }
+    return out;
+}
+
+// A flow to R, one count per arc id.
+Rcpp::NumericVector flow_to_r(const lap::FlowVector& flow) {
+    Rcpp::NumericVector out(static_cast<R_xlen_t>(flow.size()));
+    for (int64_t a = 0; a < flow.size(); ++a) {
+        out[static_cast<R_xlen_t>(a)] = static_cast<double>(flow[a]);
     }
     return out;
 }
@@ -209,15 +218,14 @@ std::vector<double> warm_potential_from_r(const Rcpp::NumericVector& warm_potent
 // A flow that is not integral, or that carries a count no int64_t holds, is not
 // a flow the LP has a primal for, and false says so rather than rounding it into
 // one.
-bool integral_flow_from_r(const Rcpp::NumericVector& flow, std::vector<int64_t>& out) {
-    out.clear();
-    out.reserve(static_cast<std::size_t>(flow.size()));
+bool integral_flow_from_r(const Rcpp::NumericVector& flow, lap::FlowVector& out) {
+    out = lap::FlowVector(static_cast<int64_t>(flow.size()), 0);
     for (R_xlen_t a = 0; a < flow.size(); ++a) {
         const double v = flow[a];
         if (ISNAN(v) || std::abs(v) > FLOW_R_EXACT_MAX || v != std::floor(v)) {
             return false;
         }
-        out.push_back(static_cast<int64_t>(v));
+        out.set(static_cast<int64_t>(a), static_cast<int64_t>(v));
     }
     return true;
 }
@@ -304,10 +312,7 @@ Rcpp::List flow_solve_impl(int n_nodes,
 
     const lap::FlowResult res = lap::solve_min_cost_flow(prob, opts);
 
-    Rcpp::NumericVector flow(static_cast<R_xlen_t>(res.flow.size()));
-    for (std::size_t a = 0; a < res.flow.size(); ++a) {
-        flow[static_cast<R_xlen_t>(a)] = static_cast<double>(res.flow[a]);
-    }
+    const Rcpp::NumericVector flow = flow_to_r(res.flow);
     Rcpp::NumericVector potential(static_cast<R_xlen_t>(res.potential.size()));
     for (std::size_t v = 0; v < res.potential.size(); ++v) {
         potential[static_cast<R_xlen_t>(v)] = res.potential[v];
@@ -338,7 +343,7 @@ Rcpp::List flow_certify_impl(int n_nodes,
     const lap::FlowProblem prob =
         problem_from_r(n_nodes, supply, tail, head, lower, upper, cost);
 
-    std::vector<int64_t> f;
+    lap::FlowVector f;
     if (!integral_flow_from_r(flow, f)) {
         lap::FlowCertificate rep;
         rep.tolerance = tol;
@@ -373,9 +378,9 @@ Rcpp::List flow_exact_read_impl(int n_nodes,
                                 Rcpp::IntegerVector right_node) {
     const lap::FlowProblem prob =
         problem_from_r(n_nodes, supply, tail, head, lower, upper, cost);
-    std::vector<int64_t> f;
+    lap::FlowVector f;
     if (!integral_flow_from_r(flow, f) ||
-        static_cast<std::size_t>(flow.size()) != prob.arcs.size()) {
+        static_cast<std::size_t>(flow.size()) != prob.explicit_arcs.size()) {
         Rcpp::stop("exact read: the flow is not an integral flow of the network");
     }
     if (potential.size() != n_nodes) {
@@ -391,7 +396,7 @@ Rcpp::List flow_exact_read_impl(int n_nodes,
 
     lap::PairArcs pairs;
     const std::vector<int32_t> arcs =
-        indices_from_r(pair_arc, static_cast<int64_t>(prob.arcs.size()), "pair_arc");
+        indices_from_r(pair_arc, static_cast<int64_t>(prob.explicit_arcs.size()), "pair_arc");
     pairs.arc.assign(arcs.begin(), arcs.end());
     pairs.left = indices_from_r(pair_left, n_left, "pair_left");
     pairs.right = indices_from_r(pair_right, n_right, "pair_right");
@@ -400,10 +405,7 @@ Rcpp::List flow_exact_read_impl(int n_nodes,
 
     const std::vector<double> pi(potential.begin(), potential.end());
     const lap::ExactRead step = lap::exact_flow_read(prob, f, pi, pairs);
-    Rcpp::NumericVector flow_out(static_cast<R_xlen_t>(step.flow.size()));
-    for (std::size_t a = 0; a < step.flow.size(); ++a) {
-        flow_out[static_cast<R_xlen_t>(a)] = static_cast<double>(step.flow[a]);
-    }
+    const Rcpp::NumericVector flow_out = flow_to_r(step.flow);
     // The potentials rounded to doubles: what a warm start and the reported
     // pair potentials read.
     Rcpp::NumericVector potential_out(static_cast<R_xlen_t>(step.pi.size()));
@@ -547,24 +549,16 @@ Rcpp::List flow_trace_assignment_impl(Rcpp::NumericMatrix cost, bool maximize) {
 
     // Every pair arc of the one block the compiler emitted, keyed by arc index,
     // so a path arc names the (row, col) it crosses.
-    const lap::BlockArcRange& block = design.problem.block_arcs[0];
-    std::vector<int32_t> arc_row(design.problem.arcs.size(), -1);
-    std::vector<int32_t> arc_col(design.problem.arcs.size(), -1);
-    for (int64_t k = 0; k < block.n_arcs; ++k) {
-        const std::pair<int32_t, int32_t>& rc =
-            block.rc[static_cast<std::size_t>(k)];
-        const std::size_t a = static_cast<std::size_t>(block.first_arc + k);
-        arc_row[a] = rc.first;
-        arc_col[a] = rc.second;
-    }
-
+    const int64_t first = lap::block_first_arc(design.problem, 0);
+    std::vector<int32_t> arc_row(static_cast<std::size_t>(design.problem.n_arcs()), -1);
+    std::vector<int32_t> arc_col(static_cast<std::size_t>(design.problem.n_arcs()), -1);
     Rcpp::IntegerVector match(nr, NA_INTEGER);
-    for (int64_t k = 0; k < block.n_arcs; ++k) {
-        if (res.flow[static_cast<std::size_t>(block.first_arc + k)] <= 0) continue;
-        const std::pair<int32_t, int32_t>& rc =
-            block.rc[static_cast<std::size_t>(k)];
-        match[rc.first] = rc.second + 1;
-    }
+    lap::for_each_block_arc(design.problem, 0, [&](int64_t k, int32_t i, int32_t j, double) {
+        const std::size_t a = static_cast<std::size_t>(first + k);
+        arc_row[a] = i;
+        arc_col[a] = j;
+        if (res.flow[first + k] > 0) match[i] = j + 1;
+    });
 
     const int32_t row_base = design.row_base;
     const int32_t col_base = design.col_base;
@@ -695,19 +689,16 @@ Rcpp::List flow_trace_push_relabel_impl(Rcpp::NumericMatrix cost, bool maximize)
     lap::FlowResult  res =
         lap::solve_min_cost_flow_push_relabel(design.problem, opts, &trace);
 
-    const lap::BlockArcRange& block = design.problem.block_arcs[0];
+    const int64_t first = lap::block_first_arc(design.problem, 0);
     const int32_t row_base = design.row_base;
     const int32_t col_base = design.col_base;
 
     // The matching a phase's flow stands for, read off the block's own arcs.
-    auto match_of = [&](const std::vector<int64_t>& flow) {
+    auto match_of = [&](const lap::FlowVector& flow) {
         Rcpp::IntegerVector out(nr, NA_INTEGER);
-        for (int64_t k = 0; k < block.n_arcs; ++k) {
-            if (flow[static_cast<std::size_t>(block.first_arc + k)] <= 0) continue;
-            const std::pair<int32_t, int32_t>& rc =
-                block.rc[static_cast<std::size_t>(k)];
-            out[rc.first] = rc.second + 1;
-        }
+        lap::for_each_block_arc(design.problem, 0, [&](int64_t k, int32_t i, int32_t j, double) {
+            if (flow[first + k] > 0) out[i] = j + 1;
+        });
         return out;
     };
 
@@ -776,16 +767,16 @@ Rcpp::List design_layout_to_r(const lap::CompiledDesign& design) {
 
 // The pairs block 0 became arcs for, 1-based, with the index of the first one.
 Rcpp::List block_to_r(const lap::FlowProblem& prob, int64_t first_arc) {
-    const lap::BlockArcRange& blk = prob.block_arcs.at(0);
-    Rcpp::IntegerVector block_row(static_cast<R_xlen_t>(blk.n_arcs));
-    Rcpp::IntegerVector block_col(static_cast<R_xlen_t>(blk.n_arcs));
-    for (int64_t k = 0; k < blk.n_arcs; ++k) {
-        block_row[static_cast<R_xlen_t>(k)] = blk.rc[static_cast<std::size_t>(k)].first + 1;
-        block_col[static_cast<R_xlen_t>(k)] = blk.rc[static_cast<std::size_t>(k)].second + 1;
-    }
+    const int64_t n = prob.block_arcs.at(0)->n_arcs();
+    Rcpp::IntegerVector block_row(static_cast<R_xlen_t>(n));
+    Rcpp::IntegerVector block_col(static_cast<R_xlen_t>(n));
+    lap::for_each_block_arc(prob, 0, [&](int64_t k, int32_t i, int32_t j, double) {
+        block_row[static_cast<R_xlen_t>(k)] = i + 1;
+        block_col[static_cast<R_xlen_t>(k)] = j + 1;
+    });
     return Rcpp::List::create(
         Rcpp::Named("first_arc") = static_cast<double>(first_arc + 1),
-        Rcpp::Named("n_arcs") = static_cast<double>(blk.n_arcs),
+        Rcpp::Named("n_arcs") = static_cast<double>(n),
         Rcpp::Named("row") = block_row,
         Rcpp::Named("col") = block_col);
 }
@@ -814,20 +805,20 @@ Rcpp::List flow_compile_full_match_impl(Rcpp::NumericMatrix cost,
     lap::FlowProblem& prob = design.design.problem;
     lap::expand_blocks(prob);
 
-    const R_xlen_t n_arcs = static_cast<R_xlen_t>(prob.arcs.size());
+    const R_xlen_t n_arcs = static_cast<R_xlen_t>(prob.n_arcs());
     Rcpp::IntegerVector tail(n_arcs);
     Rcpp::IntegerVector head(n_arcs);
     Rcpp::NumericVector lower(n_arcs);
     Rcpp::NumericVector upper(n_arcs);
     Rcpp::NumericVector arc_cost(n_arcs);
-    for (R_xlen_t a = 0; a < n_arcs; ++a) {
-        const lap::FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+    lap::for_each_arc(prob, [&](int64_t id, const lap::FlowArc& arc) {
+        const R_xlen_t a = static_cast<R_xlen_t>(id);
         tail[a] = arc.tail + 1;
         head[a] = arc.head + 1;
         lower[a] = count_to_r(arc.lower);
         upper[a] = count_to_r(arc.upper);
         arc_cost[a] = arc.cost;
-    }
+    });
 
     Rcpp::NumericVector supply(prob.n_nodes);
     for (int v = 0; v < prob.n_nodes; ++v) {
@@ -846,7 +837,7 @@ Rcpp::List flow_compile_full_match_impl(Rcpp::NumericMatrix cost,
             Rcpp::Named("lower") = lower,
             Rcpp::Named("upper") = upper,
             Rcpp::Named("cost") = arc_cost),
-        Rcpp::Named("block") = block_to_r(prob, prob.block_arcs.at(0).first_arc),
+        Rcpp::Named("block") = block_to_r(prob, lap::block_first_arc(prob, 0)),
         Rcpp::Named("layout") = design_layout_to_r(design.design));
 }
 
@@ -910,12 +901,14 @@ Rcpp::List flow_design_implicit_impl(Rcpp::NumericMatrix left_mat,
                            lap::min_distance_seen(src));
             }
 
-            const lap::BlockArcRange& blk = prob.block_arcs.at(0);
-            Rcpp::NumericVector block_flow(static_cast<R_xlen_t>(blk.n_arcs));
-            for (int64_t k = 0; k < blk.n_arcs; ++k) {
-                const std::size_t a = static_cast<std::size_t>(blk.first_arc + k);
-                block_flow[static_cast<R_xlen_t>(k)] =
-                    a < res.flow.size() ? static_cast<double>(res.flow[a]) : 0.0;
+            const int64_t first_block_arc = lap::block_first_arc(prob, 0);
+            Rcpp::NumericVector block_flow(
+                static_cast<R_xlen_t>(prob.block_arcs.at(0)->n_arcs()));
+            if (!res.flow.empty()) {
+                lap::for_each_block_arc(prob, 0, [&](int64_t k, int32_t, int32_t, double) {
+                    block_flow[static_cast<R_xlen_t>(k)] =
+                        static_cast<double>(res.flow[first_block_arc + k]);
+                });
             }
 
             Rcpp::RObject certificate = R_NilValue;

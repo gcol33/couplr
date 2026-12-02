@@ -276,55 +276,134 @@ namespace flow_exact_detail {
 // still take flow, at weight cost(a), and the reverse arc where it carries more
 // than its lower bound, at weight -cost(a). cbar(a) >= 0 on the first and <= 0
 // on the second are the shortest-path inequalities of the two.
-struct ResidualAdjacency {
-    std::vector<int64_t> start;   // n_nodes + 1 offsets
-    std::vector<int32_t> head;
-    std::vector<double>  weight;  // the arc cost, negated on a reverse arc
-    std::vector<int64_t> arc;     // the arc it is residual to
-    std::vector<char>    reverse; // 1 on a reverse arc
-};
+//
+// Read from the problem rather than copied out of it. The explicit arcs are
+// indexed per node, a row node's forward block arcs are its block row, and a
+// column node's reverse block arcs are the block arcs carrying a unit into it,
+// which are at most the flow value; so nothing here grows with the number of
+// block arcs. A node meets its residual arcs in arc id order, the order a copy
+// one arc at a time would list them in.
+class ResidualView {
+public:
+    ResidualView(const FlowProblem& prob, const FlowVector& flow)
+        : prob_(prob), flow_(flow) {
+        const std::size_t n = static_cast<std::size_t>(prob.n_nodes);
+        start_.assign(n + 1, 0);
+        const std::size_t e = prob.explicit_arcs.size();
+        for (std::size_t a = 0; a < e; ++a) {
+            const FlowArc& arc = prob.explicit_arcs[a];
+            const int64_t fa = flow[static_cast<int64_t>(a)];
+            if (fa < arc.upper) ++start_[static_cast<std::size_t>(arc.tail) + 1];
+            if (fa > arc.lower) ++start_[static_cast<std::size_t>(arc.head) + 1];
+        }
+        for (std::size_t v = 0; v < n; ++v) start_[v + 1] += start_[v];
+        tags_.resize(static_cast<std::size_t>(start_[n]));
+        std::vector<int64_t> cursor(start_.begin(), start_.end() - 1);
+        for (std::size_t a = 0; a < e; ++a) {
+            const FlowArc& arc = prob.explicit_arcs[a];
+            const int64_t fa = flow[static_cast<int64_t>(a)];
+            const int64_t id = static_cast<int64_t>(a);
+            if (fa < arc.upper) {
+                tags_[static_cast<std::size_t>(cursor[static_cast<std::size_t>(arc.tail)]++)] = 2 * id;
+            }
+            if (fa > arc.lower) {
+                tags_[static_cast<std::size_t>(cursor[static_cast<std::size_t>(arc.head)]++)] = 2 * id + 1;
+            }
+        }
 
-inline ResidualAdjacency residual_adjacency(const FlowProblem& prob,
-                                            const std::vector<int64_t>& flow) {
-    const std::size_t n = static_cast<std::size_t>(prob.n_nodes);
-    ResidualAdjacency adj;
-    adj.start.assign(n + 1, 0);
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        const FlowArc& arc = prob.arcs[a];
-        if (flow[a] < arc.upper) ++adj.start[static_cast<std::size_t>(arc.tail) + 1];
-        if (flow[a] > arc.lower) ++adj.start[static_cast<std::size_t>(arc.head) + 1];
-    }
-    for (std::size_t v = 0; v < n; ++v) adj.start[v + 1] += adj.start[v];
-    const std::size_t m = static_cast<std::size_t>(adj.start[n]);
-    adj.head.resize(m);
-    adj.weight.resize(m);
-    adj.arc.resize(m);
-    adj.reverse.resize(m);
-    std::vector<int64_t> cursor(adj.start.begin(), adj.start.end() - 1);
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        const FlowArc& arc = prob.arcs[a];
-        if (flow[a] < arc.upper) {
-            const std::size_t k = static_cast<std::size_t>(cursor[static_cast<std::size_t>(arc.tail)]++);
-            adj.head[k] = arc.head;
-            adj.weight[k] = arc.cost;
-            adj.arc[k] = static_cast<int64_t>(a);
-            adj.reverse[k] = 0;
+        row_block_.assign(n, -1);
+        col_block_.assign(n, -1);
+        col_start_.assign(n + 1, 0);
+        int64_t first = static_cast<int64_t>(e);
+        for (std::size_t b = 0; b < prob.block_arcs.size(); ++b) {
+            const BipartiteBlock& blk = prob.blocks[b];
+            const BlockArcs& s = *prob.block_arcs[b];
+            first_.push_back(first);
+            for (int64_t i = 0; i < s.nrow(); ++i) {
+                row_block_[static_cast<std::size_t>(blk.row_base + i)] = static_cast<int32_t>(b);
+            }
+            const int64_t nc = blk.costs->ncol();
+            for (int64_t j = 0; j < nc; ++j) {
+                col_block_[static_cast<std::size_t>(blk.col_base + j)] = static_cast<int32_t>(b);
+            }
+            for_each_block_arc(prob, b, [&](int64_t k, int32_t, int32_t j, double) {
+                if (flow[first + k] > blk.lower) {
+                    ++col_start_[static_cast<std::size_t>(blk.col_base + j) + 1];
+                }
+            });
+            first += s.n_arcs();
         }
-        if (flow[a] > arc.lower) {
-            const std::size_t k = static_cast<std::size_t>(cursor[static_cast<std::size_t>(arc.head)]++);
-            adj.head[k] = arc.tail;
-            adj.weight[k] = -arc.cost;
-            adj.arc[k] = static_cast<int64_t>(a);
-            adj.reverse[k] = 1;
+        for (std::size_t v = 0; v < n; ++v) col_start_[v + 1] += col_start_[v];
+        col_arcs_.resize(static_cast<std::size_t>(col_start_[n]));
+        std::vector<int64_t> col_cursor(col_start_.begin(), col_start_.end() - 1);
+        for (std::size_t b = 0; b < prob.block_arcs.size(); ++b) {
+            const BipartiteBlock& blk = prob.blocks[b];
+            const int64_t fb = first_[b];
+            for_each_block_arc(prob, b, [&](int64_t k, int32_t, int32_t j, double) {
+                if (flow[fb + k] > blk.lower) {
+                    const std::size_t c = static_cast<std::size_t>(blk.col_base + j);
+                    col_arcs_[static_cast<std::size_t>(col_cursor[c]++)] = fb + k;
+                }
+            });
         }
     }
-    return adj;
-}
+
+    // emit(head, weight, tag) for every residual arc out of node v, the tag 2a
+    // for the forward arc of a and 2a + 1 for its reverse.
+    template <class Emit>
+    void out_arcs(int64_t v, Emit&& emit) const {
+        const std::size_t sv = static_cast<std::size_t>(v);
+        for (int64_t p = start_[sv]; p < start_[sv + 1]; ++p) {
+            const int64_t tag = tags_[static_cast<std::size_t>(p)];
+            const FlowArc& arc = prob_.explicit_arcs[static_cast<std::size_t>(tag / 2)];
+            if (tag % 2 == 0) {
+                emit(arc.head, arc.cost, tag);
+            } else {
+                emit(arc.tail, -arc.cost, tag);
+            }
+        }
+        const int32_t rb = row_block_[sv];
+        if (rb >= 0) {
+            const BipartiteBlock& blk = prob_.blocks[static_cast<std::size_t>(rb)];
+            const BlockArcs& s = *prob_.block_arcs[static_cast<std::size_t>(rb)];
+            const int64_t fb = first_[static_cast<std::size_t>(rb)];
+            const std::size_t i = static_cast<std::size_t>(v - blk.row_base);
+            for (int64_t k = s.row_ptr[i]; k < s.row_ptr[i + 1u]; ++k) {
+                if (flow_[fb + k] >= blk.upper) continue;
+                const std::size_t sk = static_cast<std::size_t>(k);
+                emit(static_cast<int32_t>(blk.col_base + s.col[sk]), s.cost[sk], 2 * (fb + k));
+            }
+        }
+        const int32_t cb = col_block_[sv];
+        if (cb >= 0) {
+            const BipartiteBlock& blk = prob_.blocks[static_cast<std::size_t>(cb)];
+            const BlockArcs& s = *prob_.block_arcs[static_cast<std::size_t>(cb)];
+            const int64_t fb = first_[static_cast<std::size_t>(cb)];
+            for (int64_t p = col_start_[sv]; p < col_start_[sv + 1]; ++p) {
+                const int64_t a = col_arcs_[static_cast<std::size_t>(p)];
+                const int64_t k = a - fb;
+                emit(static_cast<int32_t>(blk.row_base + s.row_of(k)),
+                     -s.cost[static_cast<std::size_t>(k)], 2 * a + 1);
+            }
+        }
+    }
+
+private:
+    const FlowProblem& prob_;
+    const FlowVector& flow_;
+    std::vector<int64_t> start_;
+    std::vector<int64_t> tags_;
+    std::vector<int32_t> row_block_;
+    std::vector<int32_t> col_block_;
+    std::vector<int64_t> first_;
+    std::vector<int64_t> col_start_;
+    std::vector<int64_t> col_arcs_;
+};
 
 // The number of residual arcs whose reduced cost against the expansions `pi`
 // is exactly negative.
 inline int64_t count_exact_violations(const FlowProblem& prob,
-                                      const std::vector<int64_t>& flow,
+                                      const FlowVector& flow,
                                       const std::vector<exact::Expansion>& pi) {
     std::vector<exact::Expansion> neg(pi.size());
     std::vector<exact::Approximation> pa(pi.size());
@@ -335,15 +414,14 @@ inline int64_t count_exact_violations(const FlowProblem& prob,
         na[v] = exact::approximate(neg[v]);
     }
     int64_t bad = 0;
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        const FlowArc& arc = prob.arcs[a];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
         const std::size_t t = static_cast<std::size_t>(arc.tail);
         const std::size_t h = static_cast<std::size_t>(arc.head);
         // cost + pi(tail) - pi(head) is c - U - V with U = -pi(tail), V = pi(head).
         const int s = exact::sign_reduced_cost(arc.cost, neg[t], na[t], pi[h], pa[h]);
         if (flow[a] < arc.upper && s < 0) ++bad;
         if (flow[a] > arc.lower && s > 0) ++bad;
-    }
+    });
     return bad;
 }
 
@@ -359,45 +437,38 @@ inline int64_t count_exact_violations(const FlowProblem& prob,
 // forward arc of a and 2a + 1 for its reverse; cancel_residual_cycle() pushes
 // flow around it.
 inline exact::ShortestPaths recover_flow_potentials(const FlowProblem& prob,
-                                                    const std::vector<int64_t>& flow,
+                                                    const FlowVector& flow,
                                                     const std::vector<double>& hint,
                                                     bool want_cycle = false) {
-    const flow_exact_detail::ResidualAdjacency adj =
-        flow_exact_detail::residual_adjacency(prob, flow);
+    const flow_exact_detail::ResidualView view(prob, flow);
     return exact::shortest_paths(
         prob.n_nodes, hint, [&](int64_t k, auto&& emit) {
-            const std::size_t sk = static_cast<std::size_t>(k);
-            for (int64_t e = adj.start[sk]; e < adj.start[sk + 1]; ++e) {
-                const std::size_t se = static_cast<std::size_t>(e);
-                emit(adj.head[se],
-                     exact::DoubleDifference{adj.weight[se], 0.0,
-                                             2 * adj.arc[se] + adj.reverse[se]});
-            }
+            view.out_arcs(k, [&](int32_t head, double weight, int64_t tag) {
+                emit(head, exact::DoubleDifference{weight, 0.0, tag});
+            });
         }, want_cycle);
 }
 
 // Push as much flow around a residual cycle, tagged as recover_flow_potentials()
 // tags it, as its tightest arc allows. The flow stays integral, inside every
 // bound and conserved, and on a negative cycle its cost falls.
-inline void cancel_residual_cycle(const FlowProblem& prob, std::vector<int64_t>& flow,
+inline void cancel_residual_cycle(const FlowProblem& prob, FlowVector& flow,
                                   const std::vector<int64_t>& cycle) {
     int64_t room = std::numeric_limits<int64_t>::max();
     for (int64_t t : cycle) {
-        const std::size_t a = static_cast<std::size_t>(t / 2);
-        const FlowArc& arc = prob.arcs[a];
+        const int64_t a = t / 2;
+        const FlowArc arc = arc_at(prob, a);
         const int64_t r = (t % 2 == 1) ? flow[a] - arc.lower : arc.upper - flow[a];
         room = std::min(room, r);
     }
     for (int64_t t : cycle) {
-        const std::size_t a = static_cast<std::size_t>(t / 2);
-        flow[a] += (t % 2 == 1) ? -room : room;
+        const int64_t a = t / 2;
+        flow.add(a, (t % 2 == 1) ? -room : room);
     }
 }
 
-// D(pi) of the header, exactly, for potentials held as expansions and arc costs
-// read through a costs type: `approximation(a)`, the cost rounded with a bound
-// on its error, which the filter below reads, and `exact(a)`, the cost as an
-// expansion, asked only of the arcs the filter cannot settle. Weak
+// D(pi) of the header, exactly, for potentials held as expansions, over the
+// arc costs as stored, each a double and therefore its own exact value. Weak
 // duality makes it a lower bound on the LP's optimum at every pi, so it is a
 // bound whether or not the flow those potentials came from is optimal, and at
 // optimal potentials it is the optimum.
@@ -406,10 +477,8 @@ inline void cancel_residual_cycle(const FlowProblem& prob, std::vector<int64_t>&
 // is clearly positive, or with upper bound zero whose reduced cost is clearly
 // negative. The same filter as the reduced-cost sign decides those in doubles,
 // and only the rest are summed exactly.
-template <class Costs>
-exact::Expansion exact_dual_objective(const FlowProblem& prob,
-                                      const std::vector<exact::Expansion>& pi,
-                                      const Costs& costs) {
+inline exact::Expansion exact_dual_objective(const FlowProblem& prob,
+                                             const std::vector<exact::Expansion>& pi) {
     const std::size_t n = static_cast<std::size_t>(prob.n_nodes);
     std::vector<exact::Approximation> pa(n);
     for (std::size_t v = 0; v < n; ++v) pa[v] = exact::approximate(pi[v]);
@@ -421,24 +490,24 @@ exact::Expansion exact_dual_objective(const FlowProblem& prob,
         total = exact::expansion_sum(total,
                                      exact::scale_expansion(pi[v], -static_cast<double>(s)));
     }
-    for (std::size_t a = 0; a < prob.arcs.size(); ++a) {
-        const FlowArc& arc = prob.arcs[a];
+    for_each_arc(prob, [&](int64_t, const FlowArc& arc) {
         const std::size_t t = static_cast<std::size_t>(arc.tail);
         const std::size_t h = static_cast<std::size_t>(arc.head);
-        const exact::Approximation ca = costs.approximation(a);
-        const double approx = (ca.value + pa[t].value) - pa[h].value;
+        const double approx = (arc.cost + pa[t].value) - pa[h].value;
         const double bound = 4.0 * DBL_EPSILON *
-                                 (std::fabs(ca.value) + std::fabs(pa[t].value) +
+                                 (std::fabs(arc.cost) + std::fabs(pa[t].value) +
                                   std::fabs(pa[h].value)) +
-                             ca.error + pa[t].error + pa[h].error;
-        if (approx > bound && arc.lower == 0) continue;
-        if (approx < -bound && arc.upper == 0) continue;
+                             pa[t].error + pa[h].error;
+        if (approx > bound && arc.lower == 0) return;
+        if (approx < -bound && arc.upper == 0) return;
 
+        const exact::Expansion cost_exact =
+            arc.cost == 0.0 ? exact::Expansion() : exact::Expansion{arc.cost};
         const exact::Expansion cbar = exact::expansion_sum(
-            exact::expansion_sum(costs.exact(a), pi[t]), exact::negated(pi[h]));
+            exact::expansion_sum(cost_exact, pi[t]), exact::negated(pi[h]));
         const int s = exact::sign(cbar);
         const int64_t mult = s > 0 ? arc.lower : (s < 0 ? arc.upper : 0);
-        if (mult == 0) continue;
+        if (mult == 0) return;
         // A count above 2^53 does not survive the conversion to a double,
         // FLOW_INF_CAP among them, so it is split into the double nearest it and
         // the integer remainder, both exact.
@@ -448,7 +517,7 @@ exact::Expansion exact_dual_objective(const FlowProblem& prob,
         if (low != 0.0) {
             total = exact::expansion_sum(total, exact::scale_expansion(cbar, low));
         }
-    }
+    });
     return total;
 }
 
@@ -485,8 +554,8 @@ exact::Expansion exact_dual_objective(const FlowProblem& prob,
 // exactly when no residual arc prices below -tol, and worst_arc names the arc
 // that attains it.
 //
-// The problem must be expanded: `flow` is aligned to the explicit arc array, and
-// a block that has not been turned into arcs is a claim about a flow that has no
+// The problem must be expanded: `flow` is aligned to the arc ids, and a block
+// that has not been turned into arcs is a claim about a flow that has no
 // entries. That, a length mismatch, and an arc endpoint outside the node range
 // are all reported as primal_feasible = false rather than read past the end.
 //
@@ -497,7 +566,7 @@ exact::Expansion exact_dual_objective(const FlowProblem& prob,
 // itself determines. `exact_pi_source` is what the certificate reports
 // expansions the caller passed as; a caller that recovered them says so.
 inline FlowCertificate certify_flow(const FlowProblem& prob,
-                                    const std::vector<int64_t>& flow,
+                                    const FlowVector& flow,
                                     const std::vector<double>& potential,
                                     double tol,
                                     Arithmetic mode = Arithmetic::Double,
@@ -509,18 +578,21 @@ inline FlowCertificate certify_flow(const FlowProblem& prob,
     rep.tolerance = tol;
 
     const int64_t n_nodes = static_cast<int64_t>(prob.n_nodes);
-    const int64_t n_arcs  = static_cast<int64_t>(prob.arcs.size());
 
     if (!prob.expanded) return rep;
     if (n_nodes <= 0) return rep;
     if (static_cast<int64_t>(prob.supply.size()) != n_nodes) return rep;
     if (static_cast<int64_t>(potential.size()) != n_nodes) return rep;
-    if (static_cast<int64_t>(flow.size()) != n_arcs) return rep;
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        if (arc.tail < 0 || static_cast<int64_t>(arc.tail) >= n_nodes) return rep;
-        if (arc.head < 0 || static_cast<int64_t>(arc.head) >= n_nodes) return rep;
+    if (flow.n_explicit() != static_cast<int64_t>(prob.explicit_arcs.size()) ||
+        flow.n_block() != prob.n_block_arcs()) {
+        return rep;
     }
+    bool in_range = true;
+    for_each_arc(prob, [&](int64_t, const FlowArc& arc) {
+        if (arc.tail < 0 || static_cast<int64_t>(arc.tail) >= n_nodes) in_range = false;
+        if (arc.head < 0 || static_cast<int64_t>(arc.head) >= n_nodes) in_range = false;
+    });
+    if (!in_range) return rep;
 
     // ---- primal feasibility ----
     //
@@ -537,13 +609,12 @@ inline FlowCertificate certify_flow(const FlowProblem& prob,
         balance[static_cast<std::size_t>(v)]
             .add(-static_cast<double>(prob.supply[static_cast<std::size_t>(v)]));
     }
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        const int64_t f = flow[static_cast<std::size_t>(a)];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+        const int64_t f = flow[a];
         if (f < arc.lower || f > arc.upper) ++rep.n_capacity_violations;
         balance[static_cast<std::size_t>(arc.tail)].add(static_cast<double>(f));
         balance[static_cast<std::size_t>(arc.head)].add(-static_cast<double>(f));
-    }
+    });
     for (int64_t v = 0; v < n_nodes; ++v) {
         const double err = balance[static_cast<std::size_t>(v)].value();
         if (err != 0.0) ++rep.n_conservation_violations;
@@ -559,10 +630,9 @@ inline FlowCertificate certify_flow(const FlowProblem& prob,
     // solution.
     if (rep.primal_feasible) {
         detail::CompensatedSum primal;
-        for (int64_t a = 0; a < n_arcs; ++a) {
-            const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-            primal.add(plain::times(arc.cost, static_cast<double>(flow[static_cast<std::size_t>(a)])));
-        }
+        for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+            primal.add(plain::times(arc.cost, static_cast<double>(flow[a])));
+        });
         rep.primal_objective = primal.value();
     }
 
@@ -574,9 +644,8 @@ inline FlowCertificate certify_flow(const FlowProblem& prob,
     }
 
     int64_t n_dual_violations = 0;
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        const int64_t f = flow[static_cast<std::size_t>(a)];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+        const int64_t f = flow[a];
         const double pi_tail = potential[static_cast<std::size_t>(arc.tail)];
         const double pi_head = potential[static_cast<std::size_t>(arc.head)];
         const double cbar = arc.cost + pi_tail - pi_head;
@@ -616,7 +685,7 @@ inline FlowCertificate certify_flow(const FlowProblem& prob,
             if (tol_a > rep.dual_tolerance) rep.dual_tolerance = tol_a;
             if (!(cbar <= tol_a)) ++rep.n_cs_violations;
         }
-    }
+    });
     rep.dual_objective = dual.value();
     rep.dual_feasible = (n_dual_violations == 0);
     rep.complementary_slackness = (rep.n_cs_violations == 0);
@@ -798,20 +867,22 @@ struct AssignmentDuals {
 // this file exists for.
 inline AssignmentDuals map_assignment_duals(const FlowProblem& prob,
                                             const AssignmentLayout& layout,
-                                            const std::vector<int64_t>& flow,
+                                            const FlowVector& flow,
                                             const std::vector<double>& potential,
                                             AssignmentEquality equality) {
     AssignmentDuals out;
 
     const int64_t n_nodes = static_cast<int64_t>(prob.n_nodes);
-    const int64_t n_arcs  = static_cast<int64_t>(prob.arcs.size());
     const int64_t nr = layout.n_rows;
     const int64_t nc = layout.n_cols;
 
     if (!prob.expanded) return out;
     if (nr <= 0 || nc <= 0) return out;
     if (static_cast<int64_t>(potential.size()) != n_nodes) return out;
-    if (static_cast<int64_t>(flow.size()) != n_arcs) return out;
+    if (flow.n_explicit() != static_cast<int64_t>(prob.explicit_arcs.size()) ||
+        flow.n_block() != prob.n_block_arcs()) {
+        return out;
+    }
     if (layout.block < 0 ||
         layout.block >= static_cast<int64_t>(prob.block_arcs.size())) return out;
     if (layout.source_node < 0 || static_cast<int64_t>(layout.source_node) >= n_nodes) return out;
@@ -819,30 +890,28 @@ inline AssignmentDuals map_assignment_duals(const FlowProblem& prob,
     if (layout.row_base < 0 || static_cast<int64_t>(layout.row_base) + nr > n_nodes) return out;
     if (layout.col_base < 0 || static_cast<int64_t>(layout.col_base) + nc > n_nodes) return out;
 
-    const BlockArcRange& blk = prob.block_arcs[static_cast<std::size_t>(layout.block)];
-    if (blk.first_arc < 0 || blk.n_arcs < 0) return out;
-    if (blk.first_arc + blk.n_arcs > n_arcs) return out;
-    if (static_cast<int64_t>(blk.rc.size()) != blk.n_arcs) return out;
+    const std::size_t b = static_cast<std::size_t>(layout.block);
+    const int64_t first = block_first_arc(prob, b);
 
     std::vector<int> row_to_col(static_cast<std::size_t>(nr), -1);
     std::vector<int> col_to_row(static_cast<std::size_t>(nc), -1);
 
     bool is_assignment = true;
-    for (int64_t k = 0; k < blk.n_arcs; ++k) {
-        const int64_t f = flow[static_cast<std::size_t>(blk.first_arc + k)];
-        if (f == 0) continue;
-        if (f < 0 || f > 1) { is_assignment = false; continue; }
-        const int64_t i = static_cast<int64_t>(blk.rc[static_cast<std::size_t>(k)].first);
-        const int64_t j = static_cast<int64_t>(blk.rc[static_cast<std::size_t>(k)].second);
-        if (i < 0 || i >= nr || j < 0 || j >= nc) return out;
+    bool outside = false;
+    for_each_block_arc(prob, b, [&](int64_t k, int32_t i, int32_t j, double) {
+        const int64_t f = flow[first + k];
+        if (f == 0 || outside) return;
+        if (f < 0 || f > 1) { is_assignment = false; return; }
+        if (i < 0 || i >= nr || j < 0 || j >= nc) { outside = true; return; }
         if (row_to_col[static_cast<std::size_t>(i)] >= 0 ||
             col_to_row[static_cast<std::size_t>(j)] >= 0) {
             is_assignment = false;
-            continue;
+            return;
         }
         row_to_col[static_cast<std::size_t>(i)] = static_cast<int>(j);
         col_to_row[static_cast<std::size_t>(j)] = static_cast<int>(i);
-    }
+    });
+    if (outside) return out;
 
     // The anchor is the potential of the terminal the free side touches: the
     // sink when the columns are free, the source when the rows are. Both duals

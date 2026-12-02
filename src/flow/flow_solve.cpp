@@ -138,11 +138,11 @@ struct ResArc {
     double  cost = 0.0;
 };
 
-// The residual graph in compressed rows: every arc in one array, and the offset
-// each node's arcs begin at. A problem arc contributes one forward direction at
-// its tail and one reverse at its head, so both degrees are known before
-// anything is written and the arcs of a node land contiguously, which is how
-// the search reads them.
+// The residual graph of the explicit arcs in compressed rows: every arc in one
+// array, and the offset each node's arcs begin at. A problem arc contributes
+// one forward direction at its tail and one reverse at its head, so both
+// degrees are known before anything is written and the arcs of a node land
+// contiguously, which is how the search reads them.
 struct Residual {
     std::vector<int32_t> start;
     std::vector<ResArc>  arcs;
@@ -157,6 +157,112 @@ struct Residual {
     const ResArc& at(int32_t e) const {
         return arcs[static_cast<std::size_t>(e)];
     }
+};
+
+// The residual graph of the block arcs, read from the blocks themselves. A
+// block arc carries at most one unit, so its forward direction is residual
+// exactly when its byte is below the block's upper bound, and the search reads
+// a row node's forward arcs straight out of the block's row. Its reverse
+// direction is residual when the byte is above the lower bound, and those are
+// the arcs carrying a unit the block did not force: at most the flow value.
+// They are kept per column node in a list of slots, which an augmentation
+// grows when it pushes a unit forward along a block arc and shrinks when it
+// pushes one back, so nothing here is sized by the number of arcs.
+class BlockResidual {
+public:
+    BlockResidual(const FlowProblem& prob, const FlowVector& f)
+        : row_block_(static_cast<std::size_t>(prob.n_nodes), -1),
+          col_block_(static_cast<std::size_t>(prob.n_nodes), -1),
+          head_(static_cast<std::size_t>(prob.n_nodes), -1) {
+        int64_t first = static_cast<int64_t>(prob.explicit_arcs.size());
+        for (std::size_t b = 0; b < prob.block_arcs.size(); ++b) {
+            const BipartiteBlock& blk = prob.blocks[b];
+            const BlockArcs& s = *prob.block_arcs[b];
+            first_.push_back(first);
+            for (int64_t i = 0; i < s.nrow(); ++i) {
+                row_block_[static_cast<std::size_t>(blk.row_base + i)] =
+                    static_cast<int32_t>(b);
+            }
+            const int64_t nc = blk.costs->ncol();
+            for (int64_t j = 0; j < nc; ++j) {
+                col_block_[static_cast<std::size_t>(blk.col_base + j)] =
+                    static_cast<int32_t>(b);
+            }
+            for_each_block_arc(prob, b, [&](int64_t k, int32_t i, int32_t j, double) {
+                if (f[first + k] > blk.lower) {
+                    insert(blk.col_base + j, first + k, blk.row_base + i);
+                }
+            });
+            first += s.n_arcs();
+        }
+    }
+
+    int32_t row_block(int32_t v) const { return row_block_[static_cast<std::size_t>(v)]; }
+    int32_t col_block(int32_t v) const { return col_block_[static_cast<std::size_t>(v)]; }
+    int64_t first(int32_t b) const { return first_[static_cast<std::size_t>(b)]; }
+
+    int32_t head(int32_t col_node) const {
+        return head_[static_cast<std::size_t>(col_node)];
+    }
+    int32_t next(int32_t s) const { return next_[static_cast<std::size_t>(s)]; }
+    int64_t arc(int32_t s) const { return arc_[static_cast<std::size_t>(s)]; }
+    int32_t row(int32_t s) const { return row_[static_cast<std::size_t>(s)]; }
+
+    // A column's list is kept in ascending arc id, which is the order the
+    // search would meet those reverse arcs in if they were stored one by one,
+    // and so the order that decides between equally cheap paths.
+    void insert(int32_t col_node, int64_t a, int32_t row_node) {
+        int32_t s;
+        if (!free_.empty()) {
+            s = free_.back();
+            free_.pop_back();
+        } else {
+            s = static_cast<int32_t>(arc_.size());
+            arc_.push_back(0);
+            row_.push_back(0);
+            next_.push_back(-1);
+            prev_.push_back(-1);
+        }
+        const std::size_t ss = static_cast<std::size_t>(s);
+        arc_[ss] = a;
+        row_[ss] = row_node;
+        int32_t before = -1;
+        int32_t after = head_[static_cast<std::size_t>(col_node)];
+        while (after >= 0 && arc_[static_cast<std::size_t>(after)] < a) {
+            before = after;
+            after = next_[static_cast<std::size_t>(after)];
+        }
+        prev_[ss] = before;
+        next_[ss] = after;
+        if (after >= 0) prev_[static_cast<std::size_t>(after)] = s;
+        if (before >= 0) {
+            next_[static_cast<std::size_t>(before)] = s;
+        } else {
+            head_[static_cast<std::size_t>(col_node)] = s;
+        }
+    }
+
+    void erase(int32_t col_node, int32_t s) {
+        const std::size_t ss = static_cast<std::size_t>(s);
+        if (prev_[ss] >= 0) {
+            next_[static_cast<std::size_t>(prev_[ss])] = next_[ss];
+        } else {
+            head_[static_cast<std::size_t>(col_node)] = next_[ss];
+        }
+        if (next_[ss] >= 0) prev_[static_cast<std::size_t>(next_[ss])] = prev_[ss];
+        free_.push_back(s);
+    }
+
+private:
+    std::vector<int32_t> row_block_;
+    std::vector<int32_t> col_block_;
+    std::vector<int64_t> first_;
+    std::vector<int32_t> head_;
+    std::vector<int64_t> arc_;
+    std::vector<int32_t> row_;
+    std::vector<int32_t> next_;
+    std::vector<int32_t> prev_;
+    std::vector<int32_t> free_;
 };
 
 // int64 addition that reports overflow instead of wrapping, because the node
@@ -183,18 +289,15 @@ int64_t add_or_throw(int64_t a, int64_t b, const char* what) {
 //
 // A null `f` asks the question of the arc lower bounds, which is the cold
 // start.
-int64_t b_flow_required(const FlowProblem& prob, const std::vector<int64_t>* f) {
+int64_t b_flow_required(const FlowProblem& prob, const FlowVector* f) {
     std::vector<int64_t> d(prob.supply.begin(), prob.supply.end());
-    const int64_t n_arcs = static_cast<int64_t>(prob.arcs.size());
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        const int64_t fa = (f == nullptr) ? arc.lower
-                                          : (*f)[static_cast<std::size_t>(a)];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+        const int64_t fa = (f == nullptr) ? arc.lower : (*f)[a];
         int64_t& dt = d[static_cast<std::size_t>(arc.tail)];
         int64_t& dh = d[static_cast<std::size_t>(arc.head)];
         dt = add_or_throw(dt, -fa, "a node balance");
         dh = add_or_throw(dh, fa, "a node balance");
-    }
+    });
     int64_t need = 0;
     for (const int64_t dv : d) {
         if (dv > 0) need = add_or_throw(need, dv, "the required flow");
@@ -225,25 +328,25 @@ std::string derive_status(int64_t flow_sent, int64_t flow_required, bool no_path
 // super source and sink attached; see the header comment. `short_flow` and
 // `short_pi` are replaced by the re-solved flow and potentials, and false is
 // returned, leaving both untouched, when the re-solve does not place the value
-// it was asked for.
+// it was asked for. The augmented problem shares the blocks' arcs, and the
+// super arcs join its explicit arcs.
 bool settle_shortfall(const FlowProblem& prob, const FlowOptions& opts,
-                      std::vector<int64_t>& short_flow, std::vector<double>& short_pi,
+                      FlowVector& short_flow, std::vector<double>& short_pi,
                       double& total_cost) {
     const int32_t N = prob.n_nodes;
-    const int64_t n_arcs = static_cast<int64_t>(prob.arcs.size());
+    const std::size_t n_explicit = prob.explicit_arcs.size();
 
     // Balances left by the lower bounds alone, which is what the super arcs are
     // as wide as, and the balances the reached flow leaves unmet.
     std::vector<int64_t> d0(prob.supply.begin(), prob.supply.end());
     std::vector<int64_t> left(prob.supply.begin(), prob.supply.end());
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
         d0[static_cast<std::size_t>(arc.tail)] -= arc.lower;
         d0[static_cast<std::size_t>(arc.head)] += arc.lower;
-        const int64_t fa = short_flow[static_cast<std::size_t>(a)];
+        const int64_t fa = short_flow[a];
         left[static_cast<std::size_t>(arc.tail)] -= fa;
         left[static_cast<std::size_t>(arc.head)] += fa;
-    }
+    });
 
     const int32_t s_star = N;
     const int32_t t_star = N + 1;
@@ -251,10 +354,12 @@ bool settle_shortfall(const FlowProblem& prob, const FlowOptions& opts,
     FlowProblem aug;
     aug.n_nodes = N + 2;
     aug.supply.assign(static_cast<std::size_t>(N) + 2, 0);
-    aug.arcs = prob.arcs;
+    aug.explicit_arcs = prob.explicit_arcs;
+    aug.blocks = prob.blocks;
+    aug.block_arcs = prob.block_arcs;
     aug.expanded = true;
-    aug.warm_flow = short_flow;
 
+    std::vector<int64_t> super_flow;
     double pi_s = -std::numeric_limits<double>::infinity();
     double pi_t = std::numeric_limits<double>::infinity();
     int64_t value = 0;
@@ -264,18 +369,22 @@ bool settle_shortfall(const FlowProblem& prob, const FlowOptions& opts,
         if (d0[sv] > 0) {
             const int64_t sent = d0[sv] - left[sv];
             value += sent;
-            aug.arcs.emplace_back(s_star, v, 0, d0[sv], 0.0);
-            aug.warm_flow.push_back(sent);
+            aug.explicit_arcs.emplace_back(s_star, v, 0, d0[sv], 0.0);
+            super_flow.push_back(sent);
             if (left[sv] > 0 && short_pi[sv] > pi_s) pi_s = short_pi[sv];
         } else if (d0[sv] < 0) {
             const int64_t received = -d0[sv] + left[sv];
-            aug.arcs.emplace_back(v, t_star, 0, -d0[sv], 0.0);
-            aug.warm_flow.push_back(received);
+            aug.explicit_arcs.emplace_back(v, t_star, 0, -d0[sv], 0.0);
+            super_flow.push_back(received);
             if (left[sv] < 0 && short_pi[sv] < pi_t) pi_t = short_pi[sv];
         }
     }
     aug.supply[static_cast<std::size_t>(s_star)] = value;
     aug.supply[static_cast<std::size_t>(t_star)] = -value;
+
+    aug.warm_flow = short_flow;
+    std::vector<int64_t>& warm_explicit = aug.warm_flow.explicit_part();
+    warm_explicit.insert(warm_explicit.end(), super_flow.begin(), super_flow.end());
 
     aug.warm_potential.assign(short_pi.begin(), short_pi.end());
     aug.warm_potential.push_back(std::isfinite(pi_s) ? pi_s : 0.0);
@@ -285,44 +394,53 @@ bool settle_shortfall(const FlowProblem& prob, const FlowOptions& opts,
     aug_opts.trace = nullptr;
     aug_opts.max_augmentations = 0;
     aug_opts.return_potentials = true;
-    const FlowResult settled = solve_min_cost_flow(aug, aug_opts);
+    FlowResult settled = solve_min_cost_flow(aug, aug_opts);
     if (settled.status != "optimal") return false;
 
-    short_flow.assign(settled.flow.begin(), settled.flow.begin() + n_arcs);
+    settled.flow.explicit_part().resize(n_explicit);
+    short_flow = std::move(settled.flow);
     short_pi.assign(settled.potential.begin(), settled.potential.begin() + N);
-    detail::CompensatedSum total;
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        total.add(plain::times(prob.arcs[static_cast<std::size_t>(a)].cost,
-                               static_cast<double>(short_flow[static_cast<std::size_t>(a)])));
-    }
-    total_cost = total.value();
+    total_cost = flow_cost(prob, short_flow);
     return true;
 }
 
+// A residual edge the search took: an explicit residual slot, a block arc
+// forward, or a block arc's reverse slot.
+enum class EdgeKind : uint8_t { none, explicit_slot, block_forward, block_reverse };
+
 }  // namespace
+
+double flow_cost(const FlowProblem& prob, const FlowVector& flow) {
+    detail::CompensatedSum total;
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+        total.add(plain::times(arc.cost, static_cast<double>(flow[a])));
+    });
+    return total.value();
+}
 
 FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
     validate(prob);
     expand_blocks(prob);
 
-    const int64_t n_arcs  = static_cast<int64_t>(prob.arcs.size());
-    const int32_t n_nodes = prob.n_nodes;
+    const int64_t n_explicit = static_cast<int64_t>(prob.explicit_arcs.size());
+    const int64_t n_block    = prob.n_block_arcs();
+    const int32_t n_nodes    = prob.n_nodes;
 
-    // The residual graph holds two directions per arc and names each of them by
-    // a 32-bit index, which is what keeps a residual arc down to one cache
-    // line's worth. Beyond this the index is what would fail rather than the
-    // memory, so the bound is checked rather than trusted.
-    if (n_arcs > static_cast<int64_t>(std::numeric_limits<int32_t>::max()) / 2) {
-        LAP_THROW_DIMENSION("FlowProblem: " + std::to_string(n_arcs) +
-                            " expanded arcs is more than the residual graph "
+    // The explicit residual graph holds two directions per explicit arc and
+    // names each of them by a 32-bit index. Beyond this the index is what
+    // would fail rather than the memory, so the bound is checked rather than
+    // trusted.
+    if (n_explicit > static_cast<int64_t>(std::numeric_limits<int32_t>::max()) / 2) {
+        LAP_THROW_DIMENSION("FlowProblem: " + std::to_string(n_explicit) +
+                            " explicit arcs is more than the residual graph "
                             "can index");
     }
 
     if (!prob.warm_flow.empty() &&
-        static_cast<int64_t>(prob.warm_flow.size()) != n_arcs) {
+        (prob.warm_flow.n_explicit() != n_explicit || prob.warm_flow.n_block() != n_block)) {
         LAP_THROW_DIMENSION("FlowProblem: warm_flow has " +
                             std::to_string(prob.warm_flow.size()) +
-                            " entries for " + std::to_string(n_arcs) +
+                            " entries for " + std::to_string(n_explicit + n_block) +
                             " expanded arcs");
     }
 
@@ -333,7 +451,7 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
     bool interrupted = false;
 
     FlowResult out;
-    out.flow.assign(static_cast<std::size_t>(n_arcs), 0);
+    out.flow = zero_flow(prob);
     if (n_nodes <= 0) {
         out.status = derive_status(0, 0, true, false);
         return out;
@@ -360,18 +478,17 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
         }
     }
 
-    std::vector<int64_t> f(static_cast<std::size_t>(n_arcs), 0);
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        const int64_t v = prob.warm_flow.empty()
-                              ? arc.lower
-                              : prob.warm_flow[static_cast<std::size_t>(a)];
+    // The working flow is the flow returned: block arcs are pushed in it
+    // directly, explicit arcs are read back from the residual graph at the end.
+    FlowVector& f = out.flow;
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+        const int64_t v = prob.warm_flow.empty() ? arc.lower : prob.warm_flow[a];
         if (v < arc.lower || v > arc.upper) {
             LAP_THROW_DIMENSION("FlowProblem: warm_flow on arc " +
                                 std::to_string(a) + " is outside its bounds");
         }
-        f[static_cast<std::size_t>(a)] = v;
-    }
+        f.set(a, v);
+    });
 
     if (warm) {
         // A warm flow that was optimal for other costs, or optimal potentials
@@ -386,27 +503,28 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
         // An arc with cbar < 0 and no finite upper bound has no bound to be
         // pushed to, so the supplied potentials cannot be made slack-consistent
         // with any flow and the whole warm start is discarded rather than half
-        // applied.
+        // applied. Only an explicit arc can be unbounded.
         bool repairable = true;
-        for (int64_t a = 0; a < n_arcs && repairable; ++a) {
-            const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+        for (const FlowArc& arc : prob.explicit_arcs) {
             const double cbar = arc.cost +
                                 pi[static_cast<std::size_t>(arc.tail)] -
                                 pi[static_cast<std::size_t>(arc.head)];
-            if (cbar < -opts.tol && arc.upper >= FLOW_INF_CAP) repairable = false;
+            if (cbar < -opts.tol && arc.upper >= FLOW_INF_CAP) {
+                repairable = false;
+                break;
+            }
         }
         if (repairable) {
-            for (int64_t a = 0; a < n_arcs; ++a) {
-                const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+            for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
                 const double cbar = arc.cost +
                                     pi[static_cast<std::size_t>(arc.tail)] -
                                     pi[static_cast<std::size_t>(arc.head)];
                 if (cbar > opts.tol) {
-                    f[static_cast<std::size_t>(a)] = arc.lower;
+                    f.set(a, arc.lower);
                 } else if (cbar < -opts.tol) {
-                    f[static_cast<std::size_t>(a)] = arc.upper;
+                    f.set(a, arc.upper);
                 }
-            }
+            });
             residual_nonneg = true;
         }
 
@@ -443,10 +561,7 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
             // the shortest-path sums from zero stay inside and the retained
             // ones do not.
             std::fill(pi.begin(), pi.end(), 0.0);
-            for (int64_t a = 0; a < n_arcs; ++a) {
-                f[static_cast<std::size_t>(a)] =
-                    prob.arcs[static_cast<std::size_t>(a)].lower;
-            }
+            for_each_arc(prob, [&](int64_t a, const FlowArc& arc) { f.set(a, arc.lower); });
         }
     }
 
@@ -472,16 +587,15 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
                           "negative-cost cycle, so no shortest path exists");
             }
             moved = false;
-            for (int64_t a = 0; a < n_arcs; ++a) {
-                const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-                if (arc.upper <= arc.lower) continue;
+            for_each_arc(prob, [&](int64_t, const FlowArc& arc) {
+                if (arc.upper <= arc.lower) return;
                 const double cand =
                     pi[static_cast<std::size_t>(arc.tail)] + arc.cost;
                 if (cand + opts.tol < pi[static_cast<std::size_t>(arc.head)]) {
                     pi[static_cast<std::size_t>(arc.head)] = cand;
                     moved = true;
                 }
-            }
+            });
         }
     }
 
@@ -494,14 +608,13 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
     for (int32_t v = 0; v < n_nodes; ++v) {
         d[static_cast<std::size_t>(v)] = prob.supply[static_cast<std::size_t>(v)];
     }
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        const int64_t fa = f[static_cast<std::size_t>(a)];
+    for_each_arc(prob, [&](int64_t a, const FlowArc& arc) {
+        const int64_t fa = f[a];
         int64_t& dt = d[static_cast<std::size_t>(arc.tail)];
         int64_t& dh = d[static_cast<std::size_t>(arc.head)];
         dt = add_or_throw(dt, -fa, "a node balance");
         dh = add_or_throw(dh, fa, "a node balance");
-    }
+    });
 
     for (int32_t v = 0; v < n_nodes; ++v) {
         const int64_t dv = d[static_cast<std::size_t>(v)];
@@ -515,8 +628,7 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
 
     Residual g;
     g.start.assign(static_cast<std::size_t>(N) + 1, 0);
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+    for (const FlowArc& arc : prob.explicit_arcs) {
         ++g.start[static_cast<std::size_t>(arc.tail) + 1];
         ++g.start[static_cast<std::size_t>(arc.head) + 1];
     }
@@ -524,28 +636,27 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
         g.start[static_cast<std::size_t>(v) + 1] +=
             g.start[static_cast<std::size_t>(v)];
     }
-    g.arcs.assign(static_cast<std::size_t>(2 * n_arcs), ResArc{});
+    g.arcs.assign(static_cast<std::size_t>(2 * n_explicit), ResArc{});
 
     // The problem's own arcs, in the order the compiler emitted them. A node's
     // arcs are scanned in the order they were written, so this ordering is what
     // decides which of several equally-cheap shortest paths the search finds.
     std::vector<int32_t> cursor(g.start.begin(), g.start.end() - 1);
-    std::vector<int32_t> arc_slot(static_cast<std::size_t>(n_arcs), -1);
+    std::vector<int32_t> arc_slot(static_cast<std::size_t>(n_explicit), -1);
 
     // The inverse of arc_slot, for a trace that has to report a residual arc as
     // the problem arc it came from and the direction it was taken in. Built
-    // only when a trace was asked for, because it is two more arrays the size
-    // of the residual graph.
+    // only when a trace was asked for.
     std::vector<int64_t> slot_arc;
     std::vector<char>    slot_forward;
     if (opts.trace != nullptr) {
-        slot_arc.assign(static_cast<std::size_t>(2 * n_arcs), -1);
-        slot_forward.assign(static_cast<std::size_t>(2 * n_arcs), 0);
+        slot_arc.assign(static_cast<std::size_t>(2 * n_explicit), -1);
+        slot_forward.assign(static_cast<std::size_t>(2 * n_explicit), 0);
     }
 
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
-        const int64_t placed = f[static_cast<std::size_t>(a)] - arc.lower;
+    for (int64_t a = 0; a < n_explicit; ++a) {
+        const FlowArc& arc = prob.explicit_arcs[static_cast<std::size_t>(a)];
+        const int64_t placed = f[a] - arc.lower;
         const int32_t iu = cursor[static_cast<std::size_t>(arc.tail)]++;
         const int32_t iv = cursor[static_cast<std::size_t>(arc.head)]++;
         g.at(iu) = ResArc{arc.head, iv,
@@ -560,16 +671,47 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
         }
     }
 
+    BlockResidual br(prob, f);
+    std::vector<uint8_t>& block_flow = f.block_part();
+
     if (opts.trace != nullptr) {
         opts.trace->potential_initial.assign(pi.begin(), pi.end());
         opts.trace->steps.clear();
     }
 
+    // The edge a node was reached by, its kind, and the node it was reached
+    // from.
+    std::vector<EdgeKind> pe_kind(static_cast<std::size_t>(N), EdgeKind::none);
+    std::vector<int64_t>  pe_idx(static_cast<std::size_t>(N), -1);
+    std::vector<int32_t>  pe_from(static_cast<std::size_t>(N), -1);
+
+    // The problem arc behind the edge a node was reached by, and whether it was
+    // taken forward, which is how a trace reports it.
+    const auto edge_arc = [&](int32_t v, int64_t& arc_id, char& forward) {
+        const std::size_t sv = static_cast<std::size_t>(v);
+        arc_id = -1;
+        forward = 0;
+        switch (pe_kind[sv]) {
+        case EdgeKind::explicit_slot:
+            arc_id = slot_arc[static_cast<std::size_t>(pe_idx[sv])];
+            forward = slot_forward[static_cast<std::size_t>(pe_idx[sv])];
+            break;
+        case EdgeKind::block_forward:
+            arc_id = pe_idx[sv];
+            forward = 1;
+            break;
+        case EdgeKind::block_reverse:
+            arc_id = br.arc(static_cast<int32_t>(pe_idx[sv]));
+            break;
+        case EdgeKind::none:
+            break;
+        }
+    };
+
     // The labels and the tree a search ended on, which both kinds of step
     // record identically.
     auto record_search = [&](FlowStep& step, const std::vector<int32_t>& seen,
                              const std::vector<double>& label,
-                             const std::vector<int32_t>& reached_by,
                              const std::vector<double>& pot) {
         step.labelled = seen;
         step.dist.reserve(seen.size());
@@ -577,15 +719,11 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
         step.pred_forward.reserve(seen.size());
         for (const int32_t v : seen) {
             step.dist.push_back(label[static_cast<std::size_t>(v)]);
-            const int32_t ei = reached_by[static_cast<std::size_t>(v)];
-            if (ei < 0) {
-                step.pred_arcs.push_back(-1);
-                step.pred_forward.push_back(0);
-            } else {
-                step.pred_arcs.push_back(slot_arc[static_cast<std::size_t>(ei)]);
-                step.pred_forward.push_back(
-                    slot_forward[static_cast<std::size_t>(ei)]);
-            }
+            int64_t arc_id = -1;
+            char forward = 0;
+            edge_arc(v, arc_id, forward);
+            step.pred_arcs.push_back(arc_id);
+            step.pred_forward.push_back(forward);
         }
         step.potential.assign(pot.begin(), pot.end());
     };
@@ -596,13 +734,9 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
     if (max_augmentations <= 0) max_augmentations = out.flow_required;
 
     const double INF = std::numeric_limits<double>::infinity();
-    // Both arrays are held at their cleared value between augmentations, so a
-    // search starts from a clean one without either having been walked.
+    // Held at its cleared value between augmentations, so a search starts from
+    // a clean one without it having been walked.
     std::vector<double>  dist(static_cast<std::size_t>(N), INF);
-
-    // The arc a node was reached by. Its reverse names the node it was reached
-    // from, so the predecessor needs no array of its own.
-    std::vector<int32_t> pe(static_cast<std::size_t>(N), -1);
 
     // The nodes a search gave a finite label to, which are the only ones it
     // wrote and therefore the only ones the next search has to clear. A search
@@ -620,8 +754,8 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
     // node is queued at most once per residual arc into it. Past that bound the
     // invariant has been lost, and the search would circle whatever cycle the
     // residual graph prices below zero rather than ever emptying the queue.
-    const int64_t max_pops =
-        static_cast<int64_t>(g.arcs.size()) + static_cast<int64_t>(N) + 1;
+    const int64_t max_pops = static_cast<int64_t>(g.arcs.size()) + 2 * n_block +
+                             static_cast<int64_t>(N) + 1;
 
     bool no_path = false;
     int64_t since_check = 0;
@@ -648,8 +782,11 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
         }
 
         for (const int32_t v : touched) {
-            dist[static_cast<std::size_t>(v)] = INF;
-            pe[static_cast<std::size_t>(v)] = -1;
+            const std::size_t sv = static_cast<std::size_t>(v);
+            dist[sv] = INF;
+            pe_kind[sv] = EdgeKind::none;
+            pe_idx[sv] = -1;
+            pe_from[sv] = -1;
         }
         touched.clear();
 
@@ -672,29 +809,61 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
             if (dcur != dist[static_cast<std::size_t>(u)]) continue;
             if (d[static_cast<std::size_t>(u)] < 0) { dst = u; break; }
 
+            const double pi_u = pi[static_cast<std::size_t>(u)];
+
+            // One residual edge out of u. The two directions of one arc are
+            // priced by expressions that are negatives of each other in exact
+            // arithmetic and not in floating point, so both can round a few
+            // ulps below zero at once. That pair is a cycle of negative reduced
+            // cost, and the search would keep going round it lowering labels.
+            // Where the invariant says the price cannot be negative, rounding
+            // is the only thing that could have made it so.
+            const auto relax = [&](int32_t to, double cost, EdgeKind kind, int64_t idx) {
+                double rc = cost + pi_u - pi[static_cast<std::size_t>(to)];
+                if (rc < 0.0) rc = 0.0;
+                const double nd = dcur + rc;
+                const std::size_t st = static_cast<std::size_t>(to);
+                if (nd + opts.relax_eps < dist[st]) {
+                    if (dist[st] == INF) touched.push_back(to);
+                    dist[st] = nd;
+                    pe_kind[st] = kind;
+                    pe_idx[st] = idx;
+                    pe_from[st] = u;
+                    pq.emplace(nd, to);
+                }
+            };
+
             const int32_t lo = g.begin_of(u);
             const int32_t hi = g.end_of(u);
             for (int32_t ei = lo; ei < hi; ++ei) {
                 const ResArc& e = g.at(ei);
                 if (e.cap <= 0) continue;
-                double rc = e.cost + pi[static_cast<std::size_t>(u)] -
-                            pi[static_cast<std::size_t>(e.to)];
-                // The two directions of one arc are priced by expressions that
-                // are negatives of each other in exact arithmetic and not in
-                // floating point, so both can round a few ulps below zero at
-                // once. That pair is a cycle of negative reduced cost, and the
-                // search would keep going round it lowering labels. Where the
-                // invariant says the price cannot be negative, rounding is the
-                // only thing that could have made it so.
-                if (rc < 0.0) rc = 0.0;
-                const double nd = dcur + rc;
-                if (nd + opts.relax_eps < dist[static_cast<std::size_t>(e.to)]) {
-                    if (dist[static_cast<std::size_t>(e.to)] == INF) {
-                        touched.push_back(e.to);
-                    }
-                    dist[static_cast<std::size_t>(e.to)] = nd;
-                    pe[static_cast<std::size_t>(e.to)] = ei;
-                    pq.emplace(nd, e.to);
+                relax(e.to, e.cost, EdgeKind::explicit_slot, ei);
+            }
+
+            const int32_t rb = br.row_block(u);
+            if (rb >= 0) {
+                const BipartiteBlock& blk = prob.blocks[static_cast<std::size_t>(rb)];
+                const BlockArcs& s = *prob.block_arcs[static_cast<std::size_t>(rb)];
+                const int64_t first = br.first(rb);
+                const std::size_t off = static_cast<std::size_t>(first - n_explicit);
+                const std::size_t i = static_cast<std::size_t>(u - blk.row_base);
+                const int64_t end = s.row_ptr[i + 1u];
+                for (int64_t k = s.row_ptr[i]; k < end; ++k) {
+                    const std::size_t sk = static_cast<std::size_t>(k);
+                    if (block_flow[off + sk] >= blk.upper) continue;
+                    relax(blk.col_base + s.col[sk], s.cost[sk], EdgeKind::block_forward,
+                          first + k);
+                }
+            }
+
+            const int32_t cb = br.col_block(u);
+            if (cb >= 0) {
+                const BlockArcs& s = *prob.block_arcs[static_cast<std::size_t>(cb)];
+                const int64_t first = br.first(cb);
+                for (int32_t sl = br.head(u); sl >= 0; sl = br.next(sl)) {
+                    const std::size_t k = static_cast<std::size_t>(br.arc(sl) - first);
+                    relax(br.row(sl), -s.cost[k], EdgeKind::block_reverse, sl);
                 }
             }
         }
@@ -703,7 +872,7 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
             if (opts.trace != nullptr) {
                 FlowStep step;
                 step.source = src;
-                record_search(step, touched, dist, pe, pi);
+                record_search(step, touched, dist, pi);
                 opts.trace->steps.push_back(std::move(step));
             }
             blocked[static_cast<std::size_t>(src)] = 1;
@@ -731,14 +900,15 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
             }
         }
 
+        // A block edge has room for the one unit its arc carries.
         int64_t aug = d[static_cast<std::size_t>(src)];
         if (-d[static_cast<std::size_t>(dst)] < aug) {
             aug = -d[static_cast<std::size_t>(dst)];
         }
         int32_t steps = 0;
         for (int32_t v = dst; v != src; ) {
-            const int32_t ei = pe[static_cast<std::size_t>(v)];
-            if (ei < 0) {
+            const std::size_t sv = static_cast<std::size_t>(v);
+            if (pe_kind[sv] == EdgeKind::none) {
                 LAP_THROW("FlowProblem: the augmenting path from the deficit "
                           "node has no predecessor at node " + std::to_string(v));
             }
@@ -749,40 +919,63 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
                 LAP_THROW("FlowProblem: the residual graph carries a "
                           "negative-cost cycle, so no shortest path exists");
             }
-            const ResArc& e = g.at(ei);
-            aug = std::min(aug, e.cap);
-            v = g.at(e.rev).to;
+            const int64_t room = pe_kind[sv] == EdgeKind::explicit_slot
+                                     ? g.at(static_cast<int32_t>(pe_idx[sv])).cap
+                                     : 1;
+            aug = std::min(aug, room);
+            v = pe_from[sv];
         }
 
-        for (int32_t v = dst; v != src; ) {
-            ResArc& e = g.at(pe[static_cast<std::size_t>(v)]);
-            e.cap -= aug;
-            g.at(e.rev).cap += aug;
-            v = g.at(e.rev).to;
-        }
-
+        FlowStep step;
         if (opts.trace != nullptr) {
-            FlowStep step;
             step.source = src;
             step.sink   = dst;
             step.reach  = reach;
             step.units  = aug;
-            record_search(step, touched, dist, pe, pi);
+            record_search(step, touched, dist, pi);
 
             // Walked from the sink, so the path comes out reversed and is
             // turned round to read from source to sink.
-            for (int32_t v = dst; v != src; ) {
-                const int32_t ei = pe[static_cast<std::size_t>(v)];
-                step.path_arcs.push_back(slot_arc[static_cast<std::size_t>(ei)]);
-                step.path_forward.push_back(
-                    slot_forward[static_cast<std::size_t>(ei)]);
-                v = g.at(g.at(ei).rev).to;
+            for (int32_t v = dst; v != src; v = pe_from[static_cast<std::size_t>(v)]) {
+                int64_t arc_id = -1;
+                char forward = 0;
+                edge_arc(v, arc_id, forward);
+                step.path_arcs.push_back(arc_id);
+                step.path_forward.push_back(forward);
             }
             std::reverse(step.path_arcs.begin(), step.path_arcs.end());
             std::reverse(step.path_forward.begin(), step.path_forward.end());
-
-            opts.trace->steps.push_back(std::move(step));
         }
+
+        for (int32_t v = dst; v != src; ) {
+            const std::size_t sv = static_cast<std::size_t>(v);
+            const int32_t from = pe_from[sv];
+            switch (pe_kind[sv]) {
+            case EdgeKind::explicit_slot: {
+                ResArc& e = g.at(static_cast<int32_t>(pe_idx[sv]));
+                e.cap -= aug;
+                g.at(e.rev).cap += aug;
+                break;
+            }
+            case EdgeKind::block_forward: {
+                const int64_t a = pe_idx[sv];
+                block_flow[static_cast<std::size_t>(a - n_explicit)] += 1;
+                br.insert(v, a, from);
+                break;
+            }
+            case EdgeKind::block_reverse: {
+                const int32_t sl = static_cast<int32_t>(pe_idx[sv]);
+                block_flow[static_cast<std::size_t>(br.arc(sl) - n_explicit)] -= 1;
+                br.erase(from, sl);
+                break;
+            }
+            case EdgeKind::none:
+                break;
+            }
+            v = from;
+        }
+
+        if (opts.trace != nullptr) opts.trace->steps.push_back(std::move(step));
 
         d[static_cast<std::size_t>(src)] -= aug;
         d[static_cast<std::size_t>(dst)] += aug;
@@ -792,19 +985,15 @@ FlowResult solve_min_cost_flow(FlowProblem& prob, const FlowOptions& opts) {
 
     // ---- read the answer back ----
 
-    // The reverse direction of an arc carries exactly what has been pushed
-    // through the forward one, which is g(a); undoing the substitution gives
-    // f(a) = lower(a) + g(a).
-    detail::CompensatedSum total;
-    for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+    // The reverse direction of an explicit arc carries exactly what has been
+    // pushed through the forward one, which is g(a); undoing the substitution
+    // gives f(a) = lower(a) + g(a). Block arcs were pushed in f itself.
+    for (int64_t a = 0; a < n_explicit; ++a) {
+        const FlowArc& arc = prob.explicit_arcs[static_cast<std::size_t>(a)];
         const ResArc& fwd = g.at(arc_slot[static_cast<std::size_t>(a)]);
-        const int64_t placed = g.at(fwd.rev).cap;
-        const int64_t fa = arc.lower + placed;
-        out.flow[static_cast<std::size_t>(a)] = fa;
-        total.add(plain::times(arc.cost, static_cast<double>(fa)));
+        f.set(a, arc.lower + g.at(fwd.rev).cap);
     }
-    out.total_cost = total.value();
+    out.total_cost = flow_cost(prob, f);
 
     if (no_path && !interrupted && out.flow_sent < out.flow_required) {
         if (started_warm) {

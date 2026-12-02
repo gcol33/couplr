@@ -132,7 +132,7 @@ public:
         FlowProblem prob;
         prob.n_nodes = static_cast<int32_t>(supply_.size());
         prob.supply  = std::move(supply_);
-        prob.arcs    = std::move(arcs_);
+        prob.explicit_arcs = std::move(arcs_);
         prob.blocks  = std::move(blocks_);
         return prob;
     }
@@ -515,10 +515,10 @@ int64_t rows_carry_the_flow(const FlowProblem& prob, const BipartiteBlock& blk,
 // state it.
 bool columns_admit(const FlowProblem& prob, const BipartiteBlock& blk, int64_t nc,
                    int64_t min_upper, int64_t max_upper) {
-    if (static_cast<int64_t>(prob.arcs.size()) != nc) return false;
+    if (static_cast<int64_t>(prob.explicit_arcs.size()) != nc) return false;
 
     std::vector<bool> reaches_sink(static_cast<std::size_t>(nc), false);
-    for (const FlowArc& arc : prob.arcs) {
+    for (const FlowArc& arc : prob.explicit_arcs) {
         if (arc.head != FLOW_SINK) return false;
         const int64_t j = static_cast<int64_t>(arc.tail) - static_cast<int64_t>(blk.col_base);
         if (j < 0 || j >= nc) return false;

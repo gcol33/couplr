@@ -77,14 +77,11 @@ LapResult solve_push_relabel(CostMatrix cost, bool maximize) {
     }
 
     std::vector<int> assignment(static_cast<std::size_t>(n), -1);
-    const BlockArcRange& block = design.problem.block_arcs[0];
-    for (int64_t k = 0; k < block.n_arcs; ++k) {
-        if (res.flow[static_cast<std::size_t>(block.first_arc + k)] <= 0) continue;
-        const std::pair<int32_t, int32_t>& rc =
-            block.rc[static_cast<std::size_t>(k)];
-        assignment[static_cast<std::size_t>(rc.first)] =
-            static_cast<int>(rc.second);
-    }
+    const int64_t first = block_first_arc(design.problem, 0);
+    for_each_block_arc(design.problem, 0, [&](int64_t k, int32_t i, int32_t j, double) {
+        if (res.flow[first + k] <= 0) return;
+        assignment[static_cast<std::size_t>(i)] = static_cast<int>(j);
+    });
 
     const double total = priced_total(cost, false, assignment);
 

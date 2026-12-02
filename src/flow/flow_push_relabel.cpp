@@ -57,7 +57,7 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
     validate(prob);
     expand_blocks(prob);
 
-    const int64_t n_arcs  = static_cast<int64_t>(prob.arcs.size());
+    const int64_t n_arcs  = prob.n_arcs();
     const int32_t n_nodes = prob.n_nodes;
 
     if (n_arcs > static_cast<int64_t>(std::numeric_limits<int32_t>::max()) / 2) {
@@ -67,7 +67,7 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
     }
 
     FlowResult out;
-    out.flow.assign(static_cast<std::size_t>(n_arcs), 0);
+    out.flow = zero_flow(prob);
     if (n_nodes <= 0) {
         out.status = derive_status(0, 0, true);
         return out;
@@ -76,11 +76,19 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
     const int32_t N = n_nodes;
 
     // ---- residual graph, starting from the lower bounds ----
+    //
+    // Every arc gets both of its directions here, block arcs included: a push
+    // and a relabel read a node's arcs in place and change their capacities,
+    // so the graph is the solver's working state.
+
+    std::vector<FlowArc> arcs;
+    arcs.reserve(static_cast<std::size_t>(n_arcs));
+    for_each_arc(prob, [&](int64_t, const FlowArc& arc) { arcs.push_back(arc); });
 
     PRGraph g;
     g.start.assign(static_cast<std::size_t>(N) + 1, 0);
     for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+        const FlowArc& arc = arcs[static_cast<std::size_t>(a)];
         ++g.start[static_cast<std::size_t>(arc.tail) + 1];
         ++g.start[static_cast<std::size_t>(arc.head) + 1];
     }
@@ -94,7 +102,7 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
     std::vector<int32_t> arc_slot(static_cast<std::size_t>(n_arcs), -1);
     double max_abs_cost = 0.0;
     for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+        const FlowArc& arc = arcs[static_cast<std::size_t>(a)];
         const int32_t iu = cursor[static_cast<std::size_t>(arc.tail)]++;
         const int32_t iv = cursor[static_cast<std::size_t>(arc.head)]++;
         g.at(iu) = PRArc{arc.head, iv, arc.upper - arc.lower, arc.cost};
@@ -111,7 +119,7 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
             prob.supply[static_cast<std::size_t>(v)];
     }
     for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+        const FlowArc& arc = arcs[static_cast<std::size_t>(a)];
         excess[static_cast<std::size_t>(arc.tail)] -= arc.lower;
         excess[static_cast<std::size_t>(arc.head)] += arc.lower;
     }
@@ -160,12 +168,12 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
 
     // The flow on the caller's arcs as it stands, which is what a phase records
     // and what the answer is read back from at the end.
-    auto read_flow = [&](std::vector<int64_t>& into) {
-        into.assign(static_cast<std::size_t>(n_arcs), 0);
+    auto read_flow = [&](FlowVector& into) {
+        into = zero_flow(prob);
         for (int64_t a = 0; a < n_arcs; ++a) {
-            const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+            const FlowArc& arc = arcs[static_cast<std::size_t>(a)];
             const PRArc& fwd = g.at(arc_slot[static_cast<std::size_t>(a)]);
-            into[static_cast<std::size_t>(a)] = arc.lower + g.at(fwd.rev).cap;
+            into.set(a, arc.lower + g.at(fwd.rev).cap);
         }
     };
 
@@ -305,13 +313,11 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
     // ---- read the answer back ----
 
     detail::CompensatedSum total;
-    int64_t placed_total = 0;
     for (int64_t a = 0; a < n_arcs; ++a) {
-        const FlowArc& arc = prob.arcs[static_cast<std::size_t>(a)];
+        const FlowArc& arc = arcs[static_cast<std::size_t>(a)];
         const PRArc& fwd = g.at(arc_slot[static_cast<std::size_t>(a)]);
-        const int64_t placed = g.at(fwd.rev).cap;
-        const int64_t fa = arc.lower + placed;
-        out.flow[static_cast<std::size_t>(a)] = fa;
+        const int64_t fa = arc.lower + g.at(fwd.rev).cap;
+        out.flow.set(a, fa);
         total.add(plain::times(arc.cost, static_cast<double>(fa)));
     }
     out.total_cost = total.value();
@@ -325,7 +331,6 @@ FlowResult solve_min_cost_flow_push_relabel(FlowProblem&       prob,
         }
     }
     out.flow_sent = required - left;
-    (void)placed_total;
 
     if (opts.return_potentials) {
         out.potential.assign(static_cast<std::size_t>(n_nodes), 0.0);

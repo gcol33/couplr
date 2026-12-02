@@ -202,7 +202,7 @@ TEST_CASE("Starting and continuing are told apart by the problem's own state",
 
     // The problem holds the master it stopped on, which is what the next point
     // continues from.
-    CHECK(design.problem.warm_flow.size() == design.problem.arcs.size());
+    CHECK(design.problem.warm_flow.size() == design.problem.n_arcs());
     CHECK(!design.problem.warm_potential.empty());
 
     src.set_max_distance(std::numeric_limits<double>::infinity());

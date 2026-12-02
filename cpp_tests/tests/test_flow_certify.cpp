@@ -33,9 +33,16 @@ lap::FlowProblem make_problem(int32_t n_nodes,
     lap::FlowProblem prob;
     prob.n_nodes = n_nodes;
     prob.supply = std::move(supply);
-    prob.arcs = std::move(arcs);
+    prob.explicit_arcs = std::move(arcs);
     prob.expanded = true;
     return prob;
+}
+
+// A flow over a problem holding explicit arcs only, one value per arc.
+lap::FlowVector explicit_flow(std::vector<int64_t> values) {
+    lap::FlowVector flow(static_cast<int64_t>(values.size()), 0);
+    flow.explicit_part() = std::move(values);
+    return flow;
 }
 
 // Two sources feeding two sinks over four arcs. Supplies 2 and 3 against demands
@@ -55,7 +62,7 @@ lap::FlowProblem transport_problem() {
                          lap::FlowArc(1, 3, 0, 5, 2.0)});
 }
 
-const std::vector<int64_t> transport_flow      = {2, 0, 1, 2};
+const lap::FlowVector transport_flow = explicit_flow({2, 0, 1, 2});
 const std::vector<double>  transport_potential = {0.0, -3.0, 1.0, -1.0};
 
 // Six units across two parallel arcs of capacity five. The cheap arc saturates
@@ -67,7 +74,7 @@ lap::FlowProblem parallel_problem() {
                          lap::FlowArc(0, 1, 0, 5, 3.0)});
 }
 
-const std::vector<int64_t> parallel_flow      = {5, 1};
+const lap::FlowVector parallel_flow = explicit_flow({5, 1});
 const std::vector<double>  parallel_potential = {0.0, 3.0};
 
 // Two independent source-sink pairs whose arcs cost the same. Swapping the two
@@ -181,8 +188,8 @@ TEST_CASE("Flow certificate - primal violations", "[flow_certify][primal]") {
     const lap::FlowProblem prob = transport_problem();
 
     SECTION("a perturbed flow value breaks conservation at both its endpoints") {
-        std::vector<int64_t> flow = transport_flow;
-        flow[0] -= 1;
+        lap::FlowVector flow = transport_flow;
+        flow.add(0, -1);
 
         const lap::FlowCertificate rep =
             lap::certify_flow(prob, flow, transport_potential, TOL);
@@ -197,7 +204,7 @@ TEST_CASE("Flow certificate - primal violations", "[flow_certify][primal]") {
 
     SECTION("a flow above its arc's capacity is counted as a capacity violation") {
         lap::FlowProblem tight = transport_problem();
-        tight.arcs[0].upper = 1;
+        tight.explicit_arcs[0].upper = 1;
 
         const lap::FlowCertificate rep =
             lap::certify_flow(tight, transport_flow, transport_potential, TOL);
@@ -210,7 +217,7 @@ TEST_CASE("Flow certificate - primal violations", "[flow_certify][primal]") {
 
     SECTION("a flow below its arc's lower bound is counted as well") {
         lap::FlowProblem bounded = transport_problem();
-        bounded.arcs[1].lower = 1;
+        bounded.explicit_arcs[1].lower = 1;
 
         const lap::FlowCertificate rep =
             lap::certify_flow(bounded, transport_flow, transport_potential, TOL);
@@ -225,13 +232,13 @@ TEST_CASE("Flow certificate - primal violations", "[flow_certify][primal]") {
         const std::vector<double> potential = {0.0, 0.0, 3.0, 3.0};
 
         const lap::FlowCertificate ok =
-            lap::certify_flow(prob_twin, {1, 2}, potential, TOL);
+            lap::certify_flow(prob_twin, explicit_flow({1, 2}), potential, TOL);
         REQUIRE(ok.primal_objective == Approx(9.0));
         REQUIRE(ok.certified_optimal);
 
         // 2 * 3 + 1 * 3 is the same 9, and no node balances.
         const lap::FlowCertificate swapped =
-            lap::certify_flow(prob_twin, {2, 1}, potential, TOL);
+            lap::certify_flow(prob_twin, explicit_flow({2, 1}), potential, TOL);
         REQUIRE(swapped.n_conservation_violations == 4);
         REQUIRE_FALSE(swapped.primal_feasible);
         REQUIRE(std::isnan(swapped.primal_objective));
@@ -275,8 +282,8 @@ TEST_CASE("Flow certificate - dual violations", "[flow_certify][dual]") {
     SECTION("an arc strictly inside its bounds needs |cbar| <= tol, in both directions") {
         const lap::FlowProblem prob = parallel_problem();
         // Arc 1 carries 1 of a possible 5, strictly between its bounds.
-        REQUIRE(parallel_flow[1] > prob.arcs[1].lower);
-        REQUIRE(parallel_flow[1] < prob.arcs[1].upper);
+        REQUIRE(parallel_flow[1] > prob.explicit_arcs[1].lower);
+        REQUIRE(parallel_flow[1] < prob.explicit_arcs[1].upper);
 
         const lap::FlowCertificate above =
             lap::certify_flow(prob, parallel_flow, {0.0, 2.0}, TOL);
@@ -315,13 +322,12 @@ TEST_CASE("Flow certificate - a feasible flow of the wrong cost opens the gap",
     REQUIRE(lap::certify_flow(solved.design.problem, solved.result.flow,
                               solved.result.potential, TOL).certified_optimal);
 
-    std::vector<int64_t> swapped = solved.result.flow;
-    const lap::BlockArcRange& blk = solved.design.problem.block_arcs[0];
-    for (int64_t k = 0; k < blk.n_arcs; ++k) {
-        const int32_t i = blk.rc[static_cast<std::size_t>(k)].first;
-        const int32_t j = blk.rc[static_cast<std::size_t>(k)].second;
-        swapped[static_cast<std::size_t>(blk.first_arc + k)] = (i == j) ? 0 : 1;
-    }
+    lap::FlowVector swapped = solved.result.flow;
+    const int64_t first = lap::block_first_arc(solved.design.problem, 0);
+    lap::for_each_block_arc(solved.design.problem, 0,
+                            [&](int64_t k, int32_t i, int32_t j, double) {
+                                swapped.set(first + k, (i == j) ? 0 : 1);
+                            });
 
     const lap::FlowCertificate rep = lap::certify_flow(
         solved.design.problem, swapped, solved.result.potential, TOL);
@@ -352,7 +358,7 @@ TEST_CASE("Flow certificate - structural failures report primal_feasible false",
     SECTION("a flow vector of the wrong length") {
         const lap::FlowProblem prob = transport_problem();
         const lap::FlowCertificate rep =
-            lap::certify_flow(prob, {2, 0, 1}, transport_potential, TOL);
+            lap::certify_flow(prob, explicit_flow({2, 0, 1}), transport_potential, TOL);
         REQUIRE_FALSE(rep.primal_feasible);
         REQUIRE_FALSE(rep.certified_optimal);
     }
@@ -367,7 +373,7 @@ TEST_CASE("Flow certificate - structural failures report primal_feasible false",
 
     SECTION("an arc endpoint outside the node range") {
         lap::FlowProblem prob = transport_problem();
-        prob.arcs[2].head = 9;
+        prob.explicit_arcs[2].head = 9;
         const lap::FlowCertificate rep =
             lap::certify_flow(prob, transport_flow, transport_potential, TOL);
         REQUIRE_FALSE(rep.primal_feasible);
@@ -496,7 +502,7 @@ TEST_CASE("Flow certificate - an arc out of an idle node still has to price",
                      {lap::FlowArc(0, 1, 0, 1, 1.0),
                       lap::FlowArc(2, 1, 0, 1, 0.0)});
 
-    const lap::FlowCertificate stale = lap::certify_flow(prob, {1, 0}, {0.0, 1.0, 0.0}, TOL);
+    const lap::FlowCertificate stale = lap::certify_flow(prob, explicit_flow({1, 0}), {0.0, 1.0, 0.0}, TOL);
     REQUIRE(stale.primal_feasible);
     REQUIRE(stale.primal_objective == Approx(1.0));
     REQUIRE_FALSE(stale.dual_feasible);
@@ -506,7 +512,7 @@ TEST_CASE("Flow certificate - an arc out of an idle node still has to price",
     REQUIRE(stale.duality_gap == Approx(1.0));
     REQUIRE_FALSE(stale.certified_optimal);
 
-    const lap::FlowCertificate carried = lap::certify_flow(prob, {1, 0}, {0.0, 1.0, 1.0}, TOL);
+    const lap::FlowCertificate carried = lap::certify_flow(prob, explicit_flow({1, 0}), {0.0, 1.0, 1.0}, TOL);
     REQUIRE(carried.dual_feasible);
     REQUIRE(carried.dual_objective == Approx(1.0));
     REQUIRE(carried.certified_optimal);
@@ -668,18 +674,19 @@ TEST_CASE("Assignment duals from a flow - a flow that is not an assignment is re
     SolvedDesign solved = solve_one_to_one(oracle);
 
     SECTION("two block arcs out of the same row") {
-        std::vector<int64_t> flow = solved.result.flow;
-        const lap::BlockArcRange& blk = solved.design.problem.block_arcs[0];
+        lap::FlowVector flow = solved.result.flow;
+        const int64_t first = lap::block_first_arc(solved.design.problem, 0);
         int64_t first_of_row0 = -1;
         int64_t second_of_row0 = -1;
-        for (int64_t k = 0; k < blk.n_arcs; ++k) {
-            if (blk.rc[static_cast<std::size_t>(k)].first != 0) continue;
-            if (first_of_row0 < 0) first_of_row0 = k;
-            else if (second_of_row0 < 0) second_of_row0 = k;
-        }
+        lap::for_each_block_arc(solved.design.problem, 0,
+                                [&](int64_t k, int32_t i, int32_t, double) {
+                                    if (i != 0) return;
+                                    if (first_of_row0 < 0) first_of_row0 = k;
+                                    else if (second_of_row0 < 0) second_of_row0 = k;
+                                });
         REQUIRE(second_of_row0 >= 0);
-        flow[static_cast<std::size_t>(blk.first_arc + first_of_row0)] = 1;
-        flow[static_cast<std::size_t>(blk.first_arc + second_of_row0)] = 1;
+        flow.set(first + first_of_row0, 1);
+        flow.set(first + second_of_row0, 1);
 
         const lap::AssignmentDuals duals = lap::map_assignment_duals(
             solved.design.problem, solved.layout, flow, solved.result.potential,
@@ -691,9 +698,8 @@ TEST_CASE("Assignment duals from a flow - a flow that is not an assignment is re
     }
 
     SECTION("a block arc carrying more than one unit") {
-        std::vector<int64_t> flow = solved.result.flow;
-        const lap::BlockArcRange& blk = solved.design.problem.block_arcs[0];
-        flow[static_cast<std::size_t>(blk.first_arc)] = 2;
+        lap::FlowVector flow = solved.result.flow;
+        flow.set(lap::block_first_arc(solved.design.problem, 0), 2);
 
         const lap::AssignmentDuals duals = lap::map_assignment_duals(
             solved.design.problem, solved.layout, flow, solved.result.potential,

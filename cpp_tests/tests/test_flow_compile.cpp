@@ -40,14 +40,14 @@ static void require_well_formed(const lap::FlowProblem& prob) {
     for (int64_t s : prob.supply) total_supply += s;
     REQUIRE(total_supply == 0);
 
-    for (const lap::FlowArc& arc : prob.arcs) {
+    lap::for_each_arc(prob, [&](int64_t, const lap::FlowArc& arc) {
         REQUIRE(arc.tail >= 0);
         REQUIRE(arc.tail < prob.n_nodes);
         REQUIRE(arc.head >= 0);
         REQUIRE(arc.head < prob.n_nodes);
         REQUIRE(arc.lower >= 0);
         REQUIRE(arc.lower <= arc.upper);
-    }
+    });
 
     for (std::size_t p = 0; p < prob.blocks.size(); ++p) {
         const lap::BipartiteBlock& bp = prob.blocks[p];
@@ -71,17 +71,17 @@ static void require_well_formed(const lap::FlowProblem& prob) {
 
 static int64_t count_arcs_into_sink(const lap::FlowProblem& prob) {
     int64_t n = 0;
-    for (const lap::FlowArc& arc : prob.arcs) {
+    lap::for_each_arc(prob, [&](int64_t, const lap::FlowArc& arc) {
         if (arc.head == lap::FLOW_SINK) ++n;
-    }
+    });
     return n;
 }
 
 static int64_t count_arcs_out_of_source(const lap::FlowProblem& prob) {
     int64_t n = 0;
-    for (const lap::FlowArc& arc : prob.arcs) {
+    lap::for_each_arc(prob, [&](int64_t, const lap::FlowArc& arc) {
         if (arc.tail == lap::FLOW_SOURCE) ++n;
-    }
+    });
     return n;
 }
 
@@ -119,15 +119,15 @@ TEST_CASE("compile_one_to_one - unit capacity bipartite", "[flow][compile][one_t
     }
 
     SECTION("arcs and capacities") {
-        REQUIRE(prob.arcs.size() == 4);
+        REQUIRE(prob.explicit_arcs.size() == 4);
         REQUIRE(count_arcs_out_of_source(prob) == 0);
         REQUIRE(count_arcs_into_sink(prob) == 4);
-        for (std::size_t j = 0; j < prob.arcs.size(); ++j) {
-            REQUIRE(prob.arcs[j].tail == design.col_base + static_cast<int32_t>(j));
-            REQUIRE(prob.arcs[j].head == lap::FLOW_SINK);
-            REQUIRE(prob.arcs[j].lower == 0);
-            REQUIRE(prob.arcs[j].upper == 1);
-            REQUIRE(prob.arcs[j].cost == 0.0);
+        for (std::size_t j = 0; j < prob.explicit_arcs.size(); ++j) {
+            REQUIRE(prob.explicit_arcs[j].tail == design.col_base + static_cast<int32_t>(j));
+            REQUIRE(prob.explicit_arcs[j].head == lap::FLOW_SINK);
+            REQUIRE(prob.explicit_arcs[j].lower == 0);
+            REQUIRE(prob.explicit_arcs[j].upper == 1);
+            REQUIRE(prob.explicit_arcs[j].cost == 0.0);
         }
     }
 
@@ -196,8 +196,8 @@ TEST_CASE("compile_fixed_ratio - replicated rows", "[flow][compile][ratio]") {
     }
 
     SECTION("columns stay unit capacity") {
-        REQUIRE(prob.arcs.size() == 4);
-        for (const lap::FlowArc& arc : prob.arcs) REQUIRE(arc.upper == 1);
+        REQUIRE(prob.explicit_arcs.size() == 4);
+        for (const lap::FlowArc& arc : prob.explicit_arcs) REQUIRE(arc.upper == 1);
     }
 
     SECTION("row map carries the replication") {
@@ -225,7 +225,7 @@ TEST_CASE("compile_fixed_ratio - ratio 1 is the 1:1 design", "[flow][compile][ra
     lap::CompiledDesign k1  = lap::compile_fixed_ratio(oracle, 1, NO_CATEGORIES);
 
     REQUIRE(k1.problem.n_nodes == one.problem.n_nodes);
-    REQUIRE(k1.problem.arcs.size() == one.problem.arcs.size());
+    REQUIRE(k1.problem.explicit_arcs.size() == one.problem.explicit_arcs.size());
     REQUIRE(k1.problem.supply == one.problem.supply);
     REQUIRE(k1.row_unit == one.row_unit);
     REQUIRE(k1.flow_required == one.flow_required);
@@ -260,8 +260,8 @@ TEST_CASE("compile_with_replacement - columns carry n_rows", "[flow][compile][re
     REQUIRE(prob.supply[lap::FLOW_SINK] == -6);
     REQUIRE(design.flow_required == 6);
 
-    REQUIRE(prob.arcs.size() == 4);
-    for (const lap::FlowArc& arc : prob.arcs) {
+    REQUIRE(prob.explicit_arcs.size() == 4);
+    for (const lap::FlowArc& arc : prob.explicit_arcs) {
         REQUIRE(arc.head == lap::FLOW_SINK);
         REQUIRE(arc.lower == 0);
         REQUIRE(arc.upper == 3);
@@ -298,12 +298,12 @@ TEST_CASE("compile_variable_ratio - source arcs carry the row range",
     require_well_formed(prob);
 
     REQUIRE(prob.n_nodes == 2 + 3 + 10);
-    REQUIRE(prob.arcs.size() == 3 + 10);
+    REQUIRE(prob.explicit_arcs.size() == 3 + 10);
     REQUIRE(count_arcs_out_of_source(prob) == 3);
     REQUIRE(count_arcs_into_sink(prob) == 10);
 
     for (int i = 0; i < 3; ++i) {
-        const lap::FlowArc& arc = prob.arcs[i];
+        const lap::FlowArc& arc = prob.explicit_arcs[i];
         REQUIRE(arc.tail == lap::FLOW_SOURCE);
         REQUIRE(arc.head == design.row_base + i);
         REQUIRE(arc.lower == 1);
@@ -327,7 +327,7 @@ TEST_CASE("compile_variable_ratio - unbounded upper stops at the column count",
         lap::compile_variable_ratio(oracle, 1, lap::FLOW_INF_CAP, NO_CATEGORIES);
     require_well_formed(design.problem);
 
-    REQUIRE(design.problem.arcs[0].upper == 10);
+    REQUIRE(design.problem.explicit_arcs[0].upper == 10);
     REQUIRE(design.flow_required == 10);
     REQUIRE(design.problem.supply[lap::FLOW_SOURCE] == 10);
 }
@@ -358,11 +358,11 @@ TEST_CASE("compile_k_cardinality - the source meters the pair count",
     require_well_formed(prob);
 
     REQUIRE(prob.n_nodes == 2 + 3 + 4);
-    REQUIRE(prob.arcs.size() == 3 + 4);
+    REQUIRE(prob.explicit_arcs.size() == 3 + 4);
     REQUIRE(count_arcs_out_of_source(prob) == 3);
     for (int i = 0; i < 3; ++i) {
-        REQUIRE(prob.arcs[i].lower == 0);
-        REQUIRE(prob.arcs[i].upper == 1);
+        REQUIRE(prob.explicit_arcs[i].lower == 0);
+        REQUIRE(prob.explicit_arcs[i].upper == 1);
     }
     REQUIRE(prob.supply[lap::FLOW_SOURCE] == 2);
     REQUIRE(prob.supply[lap::FLOW_SINK] == -2);
@@ -410,14 +410,14 @@ TEST_CASE("compile_full_matching - centres are the left side when it is smaller"
     require_well_formed(prob);
 
     REQUIRE(prob.n_nodes == 2 + 3 + 8);
-    REQUIRE(prob.arcs.size() == 3 + 8);
+    REQUIRE(prob.explicit_arcs.size() == 3 + 8);
     for (int i = 0; i < 3; ++i) {
-        REQUIRE(prob.arcs[i].tail == lap::FLOW_SOURCE);
-        REQUIRE(prob.arcs[i].lower == 2);
-        REQUIRE(prob.arcs[i].upper == 8);
+        REQUIRE(prob.explicit_arcs[i].tail == lap::FLOW_SOURCE);
+        REQUIRE(prob.explicit_arcs[i].lower == 2);
+        REQUIRE(prob.explicit_arcs[i].upper == 8);
     }
     for (int j = 0; j < 8; ++j) {
-        const lap::FlowArc& arc = prob.arcs[3 + j];
+        const lap::FlowArc& arc = prob.explicit_arcs[3 + j];
         REQUIRE(arc.head == lap::FLOW_SINK);
         REQUIRE(arc.lower == 0);
         REQUIRE(arc.upper == 1);
@@ -461,7 +461,7 @@ TEST_CASE("compile_full_matching - capacity clamps to the unit count",
 
     REQUIRE(full.bounds_feasible);
     REQUIRE(full.max_capacity == 3);
-    REQUIRE(full.design.problem.arcs[0].upper == 3);
+    REQUIRE(full.design.problem.explicit_arcs[0].upper == 3);
 }
 
 TEST_CASE("compile_full_matching - bounds decided before any arc exists",
@@ -497,7 +497,7 @@ TEST_CASE("compile_full_matching - bounds decided before any arc exists",
         lap::CompiledFullMatch ok =
             lap::compile_full_matching(smaller_oracle, 3, 8, NO_CATEGORIES);
         REQUIRE(ok.bounds_feasible);
-        REQUIRE(ok.design.problem.arcs[0].lower == 3);
+        REQUIRE(ok.design.problem.explicit_arcs[0].lower == 3);
     }
 
     SECTION("min_controls below one is a caller error") {
@@ -518,8 +518,8 @@ TEST_CASE("compile_full_matching - min_controls above one raises the arc lower b
 
     REQUIRE(full.bounds_feasible);
     for (int i = 0; i < 3; ++i) {
-        REQUIRE(full.design.problem.arcs[i].lower == 2);
-        REQUIRE(full.design.problem.arcs[i].upper == 8);
+        REQUIRE(full.design.problem.explicit_arcs[i].lower == 2);
+        REQUIRE(full.design.problem.explicit_arcs[i].upper == 8);
     }
 }
 
@@ -570,8 +570,8 @@ TEST_CASE("compile_blocked - one network per stratum in one problem",
             REQUIRE(blk.lower == 0);
             REQUIRE(blk.upper == 1);
         }
-        REQUIRE(prob.arcs.size() == 5);
-        for (const lap::FlowArc& arc : prob.arcs) {
+        REQUIRE(prob.explicit_arcs.size() == 5);
+        for (const lap::FlowArc& arc : prob.explicit_arcs) {
             REQUIRE(arc.head == lap::FLOW_SINK);
             REQUIRE(arc.upper == 1);
         }
@@ -605,7 +605,7 @@ TEST_CASE("compile_blocked - no stratum is an empty problem", "[flow][compile][b
 
     require_well_formed(blocked.design.problem);
     REQUIRE(blocked.design.problem.n_nodes == 2);
-    REQUIRE(blocked.design.problem.arcs.empty());
+    REQUIRE(blocked.design.problem.explicit_arcs.empty());
     REQUIRE(blocked.design.problem.blocks.empty());
     REQUIRE(blocked.design.flow_required == 0);
 }
@@ -661,7 +661,7 @@ TEST_CASE("is_unit_capacity_assignment - true exactly on the assignment designs"
         lap::CompiledDesign design = lap::compile_with_replacement(oracle, 1, NO_CATEGORIES);
         REQUIRE(design.problem.supply[design.row_base] == 1);
         REQUIRE(design.problem.blocks[0].upper == 1);
-        REQUIRE(design.problem.arcs[0].upper == 3);
+        REQUIRE(design.problem.explicit_arcs[0].upper == 3);
         REQUIRE_FALSE(lap::is_unit_capacity_assignment(design.problem));
     }
 
@@ -684,7 +684,7 @@ TEST_CASE("is_unit_capacity_assignment - true exactly on the assignment designs"
         lap::SourceOracle<lap::CostMatrix> wider_oracle(wider);
         lap::CompiledFullMatch two = lap::compile_full_matching(wider_oracle, 2, 4, NO_CATEGORIES);
         REQUIRE(two.bounds_feasible);
-        REQUIRE(two.design.problem.arcs[0].lower == 2);
+        REQUIRE(two.design.problem.explicit_arcs[0].lower == 2);
         REQUIRE_FALSE(lap::is_unit_capacity_assignment(two.design.problem));
     }
 
@@ -954,7 +954,7 @@ TEST_CASE("compiled full matching places every unit", "[flow][compile][solve]") 
         lap::CompiledFullMatch full =
             lap::compile_full_matching(oracle, 2, lap::FLOW_INF_CAP, NO_CATEGORIES);
         REQUIRE(full.bounds_feasible);
-        REQUIRE(full.design.problem.arcs[0].lower == 2);
+        REQUIRE(full.design.problem.explicit_arcs[0].lower == 2);
 
         lap::FlowResult res = lap::solve_min_cost_flow(full.design.problem);
         REQUIRE(res.status == "optimal");
@@ -999,7 +999,7 @@ TEST_CASE("is_row_separable - true exactly where the columns cannot bind",
         for (int64_t ratio : {int64_t{1}, int64_t{2}, int64_t{4}}) {
             lap::CompiledDesign design =
                 lap::compile_with_replacement(oracle, ratio, NO_CATEGORIES);
-            REQUIRE(design.problem.arcs[0].upper == 3);
+            REQUIRE(design.problem.explicit_arcs[0].upper == 3);
             REQUIRE(lap::is_row_separable(design.problem));
         }
     }
@@ -1030,7 +1030,7 @@ TEST_CASE("is_row_separable - true exactly where the columns cannot bind",
     SECTION("one column short of every row is one column that can bind") {
         lap::CompiledDesign design =
             lap::compile_with_replacement(oracle, 2, NO_CATEGORIES);
-        design.problem.arcs[1].upper = 2;
+        design.problem.explicit_arcs[1].upper = 2;
         REQUIRE_FALSE(lap::is_row_separable(design.problem));
     }
 
@@ -1090,7 +1090,7 @@ TEST_CASE("ShapeOracle - compiles the network the costs would have",
         lap::CompiledDesign b = lap::compile_one_to_one(shape, NO_CATEGORIES);
         REQUIRE(b.problem.n_nodes == a.problem.n_nodes);
         REQUIRE(b.problem.supply == a.problem.supply);
-        REQUIRE(b.problem.arcs.size() == a.problem.arcs.size());
+        REQUIRE(b.problem.explicit_arcs.size() == a.problem.explicit_arcs.size());
         REQUIRE(b.row_unit == a.row_unit);
         REQUIRE(b.col_unit == a.col_unit);
         REQUIRE(b.flow_required == a.flow_required);
@@ -1149,16 +1149,16 @@ TEST_CASE("compile_full_matching - mixed group shapes beat one centre per group"
     lap::FlowProblem& prob = full.design.problem;
     require_well_formed(prob);
     // Three source arcs, three sink arcs, one bypass. The pair arcs are a block.
-    REQUIRE(prob.arcs.size() == 3 + 3 + 1);
+    REQUIRE(prob.explicit_arcs.size() == 3 + 3 + 1);
     // Both sides carry a lower bound of one, which is what makes the arcs an
     // edge cover rather than an assignment.
     for (std::size_t i = 0; i < 3; ++i) {
-        REQUIRE(prob.arcs[i].tail == lap::FLOW_SOURCE);
-        REQUIRE(prob.arcs[i].lower == 1);
+        REQUIRE(prob.explicit_arcs[i].tail == lap::FLOW_SOURCE);
+        REQUIRE(prob.explicit_arcs[i].lower == 1);
     }
     for (std::size_t j = 3; j < 6; ++j) {
-        REQUIRE(prob.arcs[j].head == lap::FLOW_SINK);
-        REQUIRE(prob.arcs[j].lower == 1);
+        REQUIRE(prob.explicit_arcs[j].head == lap::FLOW_SINK);
+        REQUIRE(prob.explicit_arcs[j].lower == 1);
     }
 
     lap::FlowResult res = lap::solve_min_cost_flow(prob);

@@ -62,14 +62,21 @@ env <- c(
   paste("R         ", R.version.string),
   sprintf("%-10s %s", "couplr", couplr_version),
   vapply(c("MatchIt", "optmatch", "clue", "lpSolve", "bigmatch",
-           "designmatch", "highs"), function(p) {
+           "rcbalance", "rlemon", "designmatch", "highs"), function(p) {
     v <- if (requireNamespace(p, quietly = TRUE)) {
       as.character(utils::packageVersion(p))
     } else {
       "not installed"
     }
     sprintf("%-10s %s", p, v)
-  }, character(1))
+  }, character(1)),
+  sprintf("%-10s %s", "scipy", local({
+    python <- Sys.getenv("COUPLR_BENCH_PYTHON", "python3")
+    v <- tryCatch(suppressWarnings(system2(
+      python, c("-c", shQuote("import scipy; print(scipy.__version__)")),
+      stdout = TRUE, stderr = FALSE)), error = function(e) character(0))
+    if (length(v) == 1L && is.null(attr(v, "status"))) v else "not installed"
+  }))
 )
 writeLines(env, file.path(logs, "ENVIRONMENT.txt"))
 cat(env, sep = "\n")

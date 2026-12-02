@@ -1,9 +1,11 @@
 ## Time couplr's memory_mode = "lazy" path on the same synthetic problems the
 ## scaling table uses, and check that it returns the dense path's assignment.
 ##
-## bench_scaling.R pins memory_mode = "dense" so all three packages are timed on
-## comparable work. This script covers the lazy path on its own, at the sizes
-## where the dense matrix is the binding constraint.
+## bench_scaling.R times the lazy path at every size as its `couplr_lazy` arm,
+## beside the dense and implicit ones. This script adds the check that the lazy
+## and dense paths pair identically, and times the lazy path with the solver
+## pinned to Jonker-Volgenant at the sizes where the dense matrix is the
+## binding constraint.
 ##
 ## Reproducible via:  Rscript paper/bench/bench_scaling_lazy.R
 
@@ -34,11 +36,7 @@ SIZES <- c(20000L, 50000L)
 EQUIV_SIZE <- 5000L   # small enough that the dense path is cheap to run twice
 TIMEOUT_S <- 3600
 
-solve_mode <- function(d, mode) {
-  tr <- subset(d, treat == 1); ct <- subset(d, treat == 0)
-  match_couples(left = tr, right = ct, vars = covars,
-                distance = "mahalanobis", method = "jv", memory_mode = mode)
-}
+solve_mode <- function(d, mode) couplr_workflow(d, mode, method = "jv")
 
 time_match <- function(d, mode) {
   t0 <- proc.time()[["elapsed"]]

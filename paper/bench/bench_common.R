@@ -16,7 +16,19 @@
 ## Returns list(ok = TRUE, value = <what fn returned>), or
 ## list(ok = FALSE, status = "timeout"), or
 ## list(ok = FALSE, status = "error: <message>").
+##
+## With the environment variable COUPLR_BENCH_NO_FORK set, the call runs in
+## this process and no clock is enforced. That checks that an arm runs on a
+## platform without fork, at sizes where no budget is needed; it is not a
+## setting to measure under.
 bounded_call <- function(fn, timeout_s) {
+  if (nzchar(Sys.getenv("COUPLR_BENCH_NO_FORK"))) {
+    value <- tryCatch(fn(), error = function(e) e)
+    if (inherits(value, "error")) {
+      return(list(ok = FALSE, status = paste0("error: ", conditionMessage(value))))
+    }
+    return(list(ok = TRUE, value = value))
+  }
   if (.Platform$OS.type != "unix") {
     stop("bounded_call() enforces its timeout by forking, which needs a unix ",
          "platform. The paper's benchmarks are measured on one machine; run ",
@@ -511,4 +523,497 @@ summarise_runs <- function(runs) {
       stringsAsFactors = FALSE
     )
   }))
+}
+
+## ============================================================================
+## The couplr workflow every timing and memory arm calls
+## ============================================================================
+## From the data frame to matched pairs: one-to-one Mahalanobis matching on the
+## eight covariates in the storage mode named. `method` and `certify` are passed
+## only when given, so an arm that names neither is the call a user writes.
+couplr_workflow <- function(d, memory_mode, certify = NULL, method = NULL) {
+  args <- list(left = d[d$treat == 1, ], right = d[d$treat == 0, ],
+               vars = covars, distance = "mahalanobis",
+               memory_mode = memory_mode, certify = certify)
+  if (!is.null(method)) args$method <- method
+  do.call(match_couples, args)
+}
+
+## The number of nearest admissible columns the implicit mode seeds each row
+## with, for `m` columns.
+implicit_seed_width <- function(m) 6L * as.integer(ceiling(log2(m)))
+
+## Single-core wall clock: BLAS and OpenMP pinned to one thread.
+pin_single_thread <- function() {
+  if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
+    RhpcBLASctl::blas_set_num_threads(1)
+    RhpcBLASctl::omp_set_num_threads(1)
+  }
+  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1",
+             MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1")
+}
+
+## ============================================================================
+## Scoring every arm's matching on one distance
+## ============================================================================
+## The scaling problem as the comparison arms take it: the data frame with its
+## ids as row names, and the covariate matrix.
+matching_problem <- function(n_total, seed, treated_share = 1 / 3) {
+  d <- make_data(n_total, seed = seed, treated_share = treated_share)
+  rownames(d) <- d$id
+  list(d = d, X = as.matrix(d[covars]))
+}
+
+## The inverse of the pooled within-group covariance, the matrix couplr's
+## Mahalanobis distance is taken in.
+pooled_precision <- function(X, treated) {
+  pooled <- (stats::cov(X[treated, , drop = FALSE]) * (sum(treated) - 1) +
+             stats::cov(X[!treated, , drop = FALSE]) * (sum(!treated) - 1)) /
+    (nrow(X) - 2)
+  solve(pooled)
+}
+
+## Mahalanobis distances of the pairs (rows_a[i], rows_b[i]) of `X`, in double
+## precision and without rounding.
+pair_distances <- function(X, precision, rows_a, rows_b) {
+  D <- X[rows_a, , drop = FALSE] - X[rows_b, , drop = FALSE]
+  sqrt(pmax(rowSums((D %*% precision) * D), 0))
+}
+
+## The pairs of a matching given as one stratum label per row of the data, NA
+## for an unmatched row: the strata holding exactly one treated and one control
+## row, as row indices.
+strata_pairs <- function(strata, treat) {
+  rows <- which(!is.na(strata))
+  sets <- split(rows, as.character(strata[rows]))
+  sets <- sets[lengths(sets) == 2L]
+  sets <- sets[vapply(sets, function(s) sum(treat[s] == 1) == 1L, logical(1))]
+  data.frame(
+    treated_row = vapply(sets, function(s) s[treat[s] == 1], integer(1)),
+    control_row = vapply(sets, function(s) s[treat[s] == 0], integer(1)),
+    row.names = NULL)
+}
+
+## What a set of pairs amounts to as a one-to-one matching of the problem:
+## how many treated units it covers, whether it is a matching at all, and its
+## total distance.
+score_pairs <- function(prob, pairs) {
+  treated <- prob$d$treat == 1
+  out <- list(n_treated = sum(treated), n_matched = 0L, complete = FALSE,
+              possible_pairs = as.numeric(sum(treated)) * sum(!treated),
+              total_distance = NA_real_)
+  if (is.null(pairs) || !nrow(pairs)) return(out)
+  valid <- !anyDuplicated(pairs$treated_row) &&
+    !anyDuplicated(pairs$control_row) &&
+    all(treated[pairs$treated_row]) && !any(treated[pairs$control_row])
+  out$n_matched <- if (valid) nrow(pairs) else NA_integer_
+  out$complete <- valid && nrow(pairs) == out$n_treated
+  if (valid) {
+    out$total_distance <- sum(pair_distances(
+      prob$X, pooled_precision(prob$X, treated), pairs$treated_row,
+      pairs$control_row))
+  }
+  out
+}
+
+## What a grouping amounts to as a full matching: how many units it places, and
+## the total distance over every treated-control pair sharing a group. `groups`
+## has one row per placed unit, with its row in the data and its group.
+score_groups <- function(prob, groups) {
+  treated <- prob$d$treat == 1
+  out <- list(n_units = nrow(prob$d), n_grouped = 0L, n_groups = 0L,
+              complete = FALSE, total_distance = NA_real_)
+  if (is.null(groups) || !nrow(groups)) return(out)
+  is_t <- treated[groups$row]
+  within <- merge(
+    data.frame(group = groups$group[is_t], treated_row = groups$row[is_t]),
+    data.frame(group = groups$group[!is_t], control_row = groups$row[!is_t]),
+    by = "group")
+  sizes <- table(groups$group, factor(is_t, levels = c(FALSE, TRUE)))
+  ## A full-matching group is a star: one unit of one side with the others.
+  valid <- !anyDuplicated(groups$row) && all(sizes > 0) &&
+    all(pmin(sizes[, 1], sizes[, 2]) == 1)
+  out$n_grouped <- nrow(groups)
+  out$n_groups <- nrow(sizes)
+  out$complete <- valid && nrow(groups) == nrow(prob$d)
+  if (valid) {
+    out$total_distance <- sum(pair_distances(
+      prob$X, pooled_precision(prob$X, treated), within$treated_row,
+      within$control_row))
+  }
+  out
+}
+
+## ============================================================================
+## One fresh process per cell
+## ============================================================================
+## Peak resident set size is a property of a process, so a cell whose memory is
+## measured runs in a process of its own, launched here and read from outside.
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
+arg_value <- function(argv, name, default = NA_character_) {
+  hit <- argv[grepl(paste0("^--", name, "="), argv)]
+  if (!length(hit)) return(default)
+  sub(paste0("^--", name, "="), "", hit[1])
+}
+
+## A grid (columns n_total, instances, reps) cut down from the command line:
+## --sizes=2000,5000 keeps those sizes, --instances=1 and --reps=1 cap the
+## counts.
+restrict_grid <- function(grid, argv) {
+  sizes <- arg_value(argv, "sizes")
+  if (!is.na(sizes)) {
+    keep <- as.integer(strsplit(sizes, ",", fixed = TRUE)[[1]])
+    grid <- grid[grid$n_total %in% keep, , drop = FALSE]
+  }
+  for (col in c("instances", "reps")) {
+    cap <- arg_value(argv, col)
+    if (!is.na(cap)) grid[[col]] <- pmin(grid[[col]], as.integer(cap))
+  }
+  grid
+}
+
+## Rows of two data frames whose columns need not agree; a column one of them
+## lacks is NA there.
+bind_fill <- function(a, b) {
+  if (!nrow(a)) return(b)
+  if (!nrow(b)) return(a)
+  for (col in setdiff(names(b), names(a))) a[[col]] <- NA
+  for (col in setdiff(names(a), names(b))) b[[col]] <- NA
+  rbind(a, b[names(a)])
+}
+
+## The platform's `time` utility is what sees the peak: R cannot report its own
+## process high-water mark portably, and `gc()` sees only the R heap. NULL where
+## there is no such utility.
+peak_reader <- function() {
+  reader <- switch(Sys.info()[["sysname"]],
+    Darwin = list(
+      cmd = "/usr/bin/time", pre = "-l",
+      parse = function(lines) {
+        hit <- grep("maximum resident set size", lines, value = TRUE)
+        if (!length(hit)) return(NA_real_)
+        as.numeric(sub("^[^0-9]*([0-9]+).*$", "\\1", hit[1])) / 1e6  # bytes -> MB
+      }),
+    Linux = list(
+      cmd = "/usr/bin/time", pre = "-v",
+      parse = function(lines) {
+        hit <- grep("Maximum resident set size", lines, value = TRUE)
+        if (!length(hit)) return(NA_real_)
+        as.numeric(sub("^.*:\\s*([0-9]+).*$", "\\1", hit[1])) / 1e3  # kB -> MB
+      }),
+    NULL
+  )
+  if (is.null(reader) || !file.exists(reader$cmd)) {
+    message("No external peak-RSS reader on this platform; the process peak ",
+            "is the peak working set the worker reads for itself on Windows ",
+            "and NA elsewhere. Run this script on the machine the paper's ",
+            "timings come from.")
+    return(NULL)
+  }
+  reader
+}
+
+## A process's own high-water mark where the system keeps one it can read: the
+## peak working set on Windows. NA elsewhere, where `peak_reader()` measures it
+## from outside.
+self_peak_mb <- function() {
+  if (.Platform$OS.type != "windows" || !requireNamespace("ps", quietly = TRUE)) {
+    return(NA_real_)
+  }
+  info <- ps::ps_memory_info()
+  if ("peak_wset" %in% names(info)) info[["peak_wset"]] / 1e6 else NA_real_
+}
+
+## Worker side: one call, with what every cell records about it. Warnings are
+## kept as a note instead of being printed, since a comparison arm that warns
+## of a failed match has returned its result.
+measure_call <- function(fn) {
+  notes <- character()
+  gc(reset = TRUE, full = TRUE, verbose = FALSE)
+  t0 <- proc.time()[["elapsed"]]
+  err <- tryCatch(
+    withCallingHandlers({ fn(); NULL }, warning = function(w) {
+      notes <<- c(notes, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }),
+    error = function(e) conditionMessage(e))
+  elapsed <- proc.time()[["elapsed"]] - t0
+  heap_mb <- sum(gc(verbose = FALSE)[, "max used"] * c(56, 8)) / 1e6
+  one_line <- function(x) gsub("\\s+", " ", paste(unique(x), collapse = " | "))
+  list(elapsed_s = round(elapsed, 3), heap_peak_mb = round(heap_mb, 1),
+       status = if (is.null(err)) "ok" else paste0("error: ", one_line(err)),
+       note = one_line(notes), self_peak_mb = round(self_peak_mb(), 1))
+}
+
+## Parent side: launch `command args` as one cell. The worker writes a one-row
+## CSV to `out`; a worker that leaves none was stopped by the clock or died.
+## `key` is the cell's identifying columns, for the row of a worker that left
+## nothing.
+run_cell <- function(command, args, out, timeout_s, key, reader) {
+  cmd  <- if (is.null(reader)) command else reader$cmd
+  full <- if (is.null(reader)) args else c(reader$pre, shQuote(command), args)
+  t0 <- proc.time()[["elapsed"]]
+  lines <- suppressWarnings(system2(cmd, full, stdout = TRUE, stderr = TRUE,
+                                    timeout = timeout_s))
+  wall <- proc.time()[["elapsed"]] - t0
+  timed_out <- identical(attr(lines, "status"), 124L) || wall >= timeout_s
+
+  row <- if (file.exists(out)) {
+    read.csv(out, stringsAsFactors = FALSE)
+  } else {
+    data.frame(key, status = if (timed_out) "timeout" else
+      "worker produced no result", stringsAsFactors = FALSE)
+  }
+  unlink(out)
+  peak <- if (is.null(reader)) row$self_peak_mb %||% NA_real_ else
+    reader$parse(lines)
+  row$self_peak_mb <- NULL
+  row$peak_rss_mb <- round(peak, 1)
+  row$wall_s <- round(wall, 2)
+  row
+}
+
+## Each arm is read against the floor of a process that loaded the same
+## packages and matched nothing, so the increment is the matching and not the
+## library. `baseline_of` names the baseline arm of every arm.
+add_baseline <- function(tab, baseline_of) {
+  floors <- tab[tab$arm %in% baseline_of, c("n_total", "arm", "peak_rss_mb")]
+  tab$baseline_arm <- unname(baseline_of[tab$arm])
+  tab$baseline_mb <- floors$peak_rss_mb[match(
+    paste(tab$n_total, tab$baseline_arm), paste(floors$n_total, floors$arm))]
+  tab$over_baseline_mb <- round(tab$peak_rss_mb - tab$baseline_mb, 1)
+  tab
+}
+
+## ---- a study of cells -------------------------------------------------------
+## An arm is a list with
+##   needs     packages its process loads beside couplr
+##   baseline  the arm whose process is its floor; absent on a baseline arm
+##   run       function(prob, rec) doing the matching, returning the data frame
+##             the study scores and putting further scalars to record into the
+##             environment `rec`; absent on a baseline arm
+##   launch    function(cell, prob) returning list(command, args) for an arm
+##             whose process is not an R worker; `cell` names the files the
+##             process writes its row (`out`) and its result (`result`) to
+##   missing   function() returning what the arm lacks on this machine, or NULL
+## so a further arm is a list entry in the script that defines the study.
+
+## Worker side of an R arm: load what the arm needs, build the problem, measure
+## the one call, and write the row and the result.
+cell_worker <- function(arms, prepare, argv) {
+  arm <- arms[[arg_value(argv, "arm")]]
+  suppressPackageStartupMessages({
+    for (p in arm$needs) library(p, character.only = TRUE)
+    load_couplr()
+  })
+  pin_single_thread()
+  rec <- new.env()
+  result <- NULL
+  measured <- if (is.null(arm$run)) {
+    measure_call(function() NULL)
+  } else {
+    prob <- prepare(as.integer(arg_value(argv, "n")),
+                    as.integer(arg_value(argv, "seed")))
+    measure_call(function() result <<- arm$run(prob, rec))
+  }
+  if (is.data.frame(result)) {
+    write.csv(result, arg_value(argv, "result"), row.names = FALSE)
+  }
+  write.csv(data.frame(c(measured, mget(ls(rec), envir = rec)),
+                       stringsAsFactors = FALSE),
+            arg_value(argv, "out"), row.names = FALSE)
+  quit(save = "no", status = 0L)
+}
+
+arm_missing <- function(arm) {
+  absent <- arm$needs[!vapply(arm$needs, requireNamespace, logical(1),
+                              quietly = TRUE)]
+  if (length(absent)) return(paste(absent, collapse = ", "))
+  if (is.null(arm$missing)) NULL else arm$missing()
+}
+
+## Parent side: every cell of `grid` (columns n_total, instances, reps) for
+## every arm, one process each, appended to `runs_csv` as it finishes, so a
+## stopped study resumes where it ended. `score(prob, result)` turns what an arm
+## returned into the columns the study compares. `derived` names the columns
+## the script adds to the file afterwards, dropped when the file is read back.
+##
+## A cell is recorded and not run in three cases, each with its reason as the
+## status: the arm lacks a package on this machine; the arm ran out of the time
+## limit at an earlier cell; or its peak over the baseline at the previous
+## size, grown with the square of the size as the number of pairs grows, would
+## pass `memory_budget_mb`.
+run_cell_study <- function(script, arms, grid, runs_csv, prepare, score,
+                           timeout_s, memory_budget_mb, derived = character()) {
+  reader <- peak_reader()
+  rscript <- file.path(R.home("bin"), "Rscript")
+  runs <- if (file.exists(runs_csv)) {
+    prior <- read.csv(runs_csv, stringsAsFactors = FALSE)
+    prior[, setdiff(names(prior), derived), drop = FALSE]
+  } else {
+    data.frame()
+  }
+  have <- function(arm, n, instance = NULL, rep = NULL) {
+    if (!nrow(runs)) return(FALSE)
+    hit <- runs$arm == arm & runs$n_total == n
+    if (!is.null(instance)) hit <- hit & runs$instance == instance & runs$rep == rep
+    any(hit)
+  }
+  append_row <- function(row) {
+    runs <<- bind_fill(runs, row)
+    write.csv(runs, runs_csv, row.names = FALSE)
+  }
+  stopped <- function(arm) {
+    if (!nrow(runs)) return(NULL)
+    hit <- runs[runs$arm == arm & (runs$status == "timeout" |
+                                     startsWith(runs$status, "not run")), ]
+    if (!nrow(hit)) return(NULL)
+    if (hit$status[1] == "timeout") {
+      sprintf("not run: exceeded the %d s limit at %d units",
+              as.integer(timeout_s), hit$n_total[1])
+    } else {
+      hit$status[1]
+    }
+  }
+  over_budget <- function(arm, n) {
+    if (!nrow(runs)) return(NULL)
+    before <- runs[runs$arm == arm & runs$n_total < n & runs$status == "ok" &
+                     !is.na(runs$peak_rss_mb), ]
+    if (!nrow(before)) return(NULL)
+    last <- before[before$n_total == max(before$n_total), ]
+    floor_mb <- runs$peak_rss_mb[runs$arm == arms[[arm]]$baseline &
+                                   runs$n_total == last$n_total[1]]
+    floor_mb <- if (length(floor_mb) && !is.na(floor_mb[1])) floor_mb[1] else 0
+    projected <- floor_mb +
+      (max(last$peak_rss_mb) - floor_mb) * (n / last$n_total[1])^2
+    if (projected <= memory_budget_mb) return(NULL)
+    sprintf("not run: peak of %.0f MB projected from %d units exceeds the %.0f MB budget",
+            projected, last$n_total[1], memory_budget_mb)
+  }
+
+  prob <- NULL
+  problem <- function(n, seed) {
+    if (is.null(prob) || prob$n_total != n || prob$seed != seed) {
+      prob <<- c(prepare(n, seed), list(n_total = n, seed = seed))
+    }
+    prob
+  }
+
+  for (i in seq_len(nrow(grid))) {
+    n_total <- grid$n_total[i]
+    for (arm_name in names(arms)) {
+      arm <- arms[[arm_name]]
+      is_floor <- is.null(arm$baseline)
+      absent <- arm_missing(arm)
+      skip <- if (!is.null(absent)) paste("not installed:", absent)
+      if (is.null(skip) && !is_floor) skip <- over_budget(arm_name, n_total)
+      cells <- if (is_floor) data.frame(instance = 0L, rep = 1L) else
+        expand.grid(rep = seq_len(grid$reps[i]),
+                    instance = seq_len(grid$instances[i]))
+      for (k in seq_len(nrow(cells))) {
+        instance <- cells$instance[k]; rep <- cells$rep[k]
+        if (have(arm_name, n_total, instance, rep)) next
+        if (is.null(skip) && !is_floor) skip <- stopped(arm_name)
+        seed <- instance_seed(n_total, max(instance, 1L))
+        key <- data.frame(arm = arm_name, n_total = n_total, instance = instance,
+                          seed = seed, rep = rep, stringsAsFactors = FALSE)
+        if (!is.null(skip)) {
+          if (!have(arm_name, n_total)) {
+            append_row(data.frame(key, status = skip, stringsAsFactors = FALSE))
+            cat(sprintf("  %-22s n=%6d  %s\n", arm_name, n_total, skip))
+          }
+          break
+        }
+        cell <- c(as.list(key), list(out = tempfile(fileext = ".csv"),
+                                     result = tempfile(fileext = ".csv")))
+        launch <- if (is.null(arm$launch)) {
+          list(command = rscript,
+               args = c(shQuote(script), "--worker", paste0("--arm=", arm_name),
+                        paste0("--n=", n_total), paste0("--seed=", seed),
+                        shQuote(paste0("--out=", cell$out)),
+                        shQuote(paste0("--result=", cell$result))))
+        } else {
+          arm$launch(cell, if (is_floor) NULL else problem(n_total, seed))
+        }
+        row <- run_cell(launch$command, launch$args, cell$out, timeout_s, key,
+                        reader)
+        row <- cbind(key, row[setdiff(names(row), names(key))])
+        if (!is_floor) {
+          returned <- if (file.exists(cell$result)) {
+            read.csv(cell$result, stringsAsFactors = FALSE)
+          }
+          row <- cbind(row, as.data.frame(score(problem(n_total, seed), returned),
+                                          stringsAsFactors = FALSE))
+        }
+        unlink(cell$result)
+        append_row(row)
+        cat(sprintf("  %-22s n=%6d i%d r%d  %8.2f s  peak %8.1f MB  %s\n",
+                    arm_name, n_total, instance, rep,
+                    row$elapsed_s %||% NA_real_, row$peak_rss_mb, row$status))
+        flush.console()
+      }
+    }
+    cat("\n")
+  }
+  runs
+}
+
+## One row per arm, size and instance from its repetitions: the first
+## repetition's row with `seconds`, the fastest repetition, and
+## `over_baseline_mb`, the median over repetitions. A cell recorded without
+## being run keeps its status and carries no number.
+cell_instances <- function(runs) {
+  arms <- runs[!is.na(runs$baseline_arm), ]
+  if (!nrow(arms)) return(data.frame())
+  out <- do.call(rbind, lapply(
+    split(arms, list(arms$n_total, arms$arm, arms$instance), drop = TRUE),
+    function(g) {
+      ok <- g[g$status == "ok", ]
+      first <- if (nrow(ok)) ok[1, ] else g[1, ]
+      first$seconds <- if (nrow(ok)) min(ok$elapsed_s) else NA_real_
+      first$over_baseline_mb <- if (nrow(ok)) stats::median(ok$over_baseline_mb) else NA_real_
+      first
+    }))
+  rownames(out) <- NULL
+  out[order(out$n_total, out$arm, out$instance), ]
+}
+
+## Time and memory of every arm at every size, as the median and quartiles
+## across instances, with `extra(g)` adding the columns a study compares its
+## arms on from the instance rows `g` of one arm and size.
+summarise_cells <- function(per_instance, extra = function(g) list()) {
+  if (!nrow(per_instance)) return(data.frame())
+  quart <- function(x) {
+    if (all(is.na(x))) return(rep(NA_real_, 3))
+    stats::quantile(x, c(0.25, 0.5, 0.75), names = FALSE, na.rm = TRUE)
+  }
+  summ <- do.call(rbind, lapply(
+    split(per_instance, list(per_instance$n_total, per_instance$arm), drop = TRUE),
+    function(g) {
+      s <- quart(g$seconds); m <- quart(g$over_baseline_mb)
+      ok <- g$status == "ok"
+      cbind(data.frame(
+        n_total = g$n_total[1], arm = g$arm[1], instances = sum(ok),
+        median_s = round(s[2], 4), q25_s = round(s[1], 4), q75_s = round(s[3], 4),
+        median_over_baseline_mb = round(m[2], 1),
+        q25_over_baseline_mb = round(m[1], 1),
+        q75_over_baseline_mb = round(m[3], 1),
+        stringsAsFactors = FALSE),
+        as.data.frame(extra(g[ok, , drop = FALSE]), stringsAsFactors = FALSE),
+        status = if (all(ok)) "ok" else g$status[!ok][1],
+        stringsAsFactors = FALSE)
+    }))
+  rownames(summ) <- NULL
+  summ[order(summ$n_total, summ$arm), ]
+}
+
+## The Python interpreter the SciPy arms run: `python3` on the PATH, or the one
+## named by the environment variable COUPLR_BENCH_PYTHON.
+python_cmd <- function() Sys.getenv("COUPLR_BENCH_PYTHON", "python3")
+
+## The memory a study may project an arm to need before it stops running it, in
+## megabytes: 48 GB, or the value of COUPLR_BENCH_MEMORY_MB.
+memory_budget_mb <- function() {
+  as.numeric(Sys.getenv("COUPLR_BENCH_MEMORY_MB", "48000"))
 }

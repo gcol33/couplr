@@ -77,16 +77,13 @@ make_problem <- function(n_total, seed) {
   d$lp <- stats::predict(stats::glm(form, data = d, family = stats::binomial))
   smallest <- bigmatch::optcal(z = d$treat, p = d$lp, rank = FALSE)$caliper
   X <- as.matrix(d[covars])
-  tr <- d$treat == 1
-  pooled <- (stats::cov(X[tr, ]) * (sum(tr) - 1) +
-             stats::cov(X[!tr, ]) * (sum(!tr) - 1)) / (nrow(d) - 2)
-  list(d = d, caliper = 1.25 * smallest, X = X, precision = solve(pooled))
+  list(d = d, caliper = 1.25 * smallest, X = X,
+       precision = pooled_precision(X, d$treat == 1))
 }
 
 ## The total Mahalanobis distance of a matching given as row indices of `d`.
 price <- function(prob, treated_rows, control_rows) {
-  D <- prob$X[treated_rows, , drop = FALSE] - prob$X[control_rows, , drop = FALSE]
-  sum(sqrt(rowSums((D %*% prob$precision) * D)))
+  sum(pair_distances(prob$X, prob$precision, treated_rows, control_rows))
 }
 
 ## Every arm returns the rows of its pairs, priced the same way.
@@ -111,11 +108,8 @@ optmatch_arm <- function(prob) {
                      caliper = prob$caliper)
   pm <- pairmatch(match_on(form, data = d, within = within), data = d,
                   remove.unmatchables = TRUE)
-  sets <- split(seq_len(nrow(d)), as.character(pm[rownames(d)]))
-  sets <- sets[lengths(sets) == 2L]
-  pairs_value(prob,
-              vapply(sets, function(s) s[d$treat[s] == 1], integer(1)),
-              vapply(sets, function(s) s[d$treat[s] == 0], integer(1)))
+  pairs <- strata_pairs(as.character(pm[rownames(d)]), d$treat)
+  pairs_value(prob, pairs$treated_row, pairs$control_row)
 }
 
 bigmatch_arm <- function(prob) {
@@ -123,11 +117,10 @@ bigmatch_arm <- function(prob) {
   m <- nfmatch(z = d$treat, p = d$lp, X = prob$X, dat = d,
                caliper = prob$caliper, rank = FALSE)
   if (!is.list(m)) stop("bigmatch returned no match")
-  md <- m$data
-  sets <- split(match(md$id, d$id), md$mset)
-  pairs_value(prob,
-              vapply(sets, function(s) s[d$treat[s] == 1], integer(1)),
-              vapply(sets, function(s) s[d$treat[s] == 0], integer(1)))
+  strata <- rep(NA_character_, nrow(d))
+  strata[match(m$data$id, d$id)] <- as.character(m$data$mset)
+  pairs <- strata_pairs(strata, d$treat)
+  pairs_value(prob, pairs$treated_row, pairs$control_row)
 }
 
 callables <- list(

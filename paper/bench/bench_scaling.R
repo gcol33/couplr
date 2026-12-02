@@ -80,14 +80,17 @@ TIMEOUT_S <- 600  # per run
 
 ## ---- synthetic data: 8 covariates, treated:control = 1:2 ----
 source(file.path(bench_dir, "bench_common.R"))
+grid <- restrict_grid(grid, argv)
 
 ## ---- per-package callables ----
-## memory_mode is pinned to "dense" so all three packages are timed on the same
-## kind of work: MatchIt and optmatch both materialize the distance matrix.
-## Under the default "auto", couplr's choice of dense or lazy depends on how
-## much RAM happens to be free, which would make the timing depend on machine
-## state rather than on problem size. The lazy path is timed separately by
-## bench_scaling_lazy.R.
+## memory_mode is pinned in every couplr arm. `couplr` is "dense", so all three
+## packages are timed on the same kind of work: MatchIt and optmatch both
+## materialize the distance matrix. Under the default "auto", couplr's choice
+## of dense or lazy depends on how much RAM happens to be free, which would
+## make the timing depend on machine state rather than on problem size.
+## `couplr_lazy` and `couplr_implicit` are the same call in the two modes that
+## do not hold the matrix, on the same instances and in the same rounds, so the
+## time of all three modes can be read against size from one file.
 ##
 ## Every callable takes `ctx`: the data (`ctx$d`), and, for the arms that time
 ## one part of a certified solve, the distance matrix (`ctx$cost`) and an
@@ -99,11 +102,8 @@ source(file.path(bench_dir, "bench_common.R"))
 ## the same matrix: `lap_solve` is the Jonker-Volgenant solve alone,
 ## `lap_duals` the solve that also returns the potentials, and `lap_verify`
 ## the check of the matching against those potentials, which calls no solver.
-couplr_call <- function(ctx, certify = NULL) {
-  d <- ctx$d
-  tr <- subset(d, treat == 1); ct <- subset(d, treat == 0)
-  match_couples(left = tr, right = ct, vars = covars, distance = "mahalanobis",
-                memory_mode = "dense", certify = certify)
+couplr_call <- function(ctx, certify = NULL, memory_mode = "dense") {
+  couplr_workflow(ctx$d, memory_mode, certify = certify)
 }
 matchit_call <- function(ctx) {
   matchit(form, data = ctx$d, method = "optimal",
@@ -116,6 +116,8 @@ optmatch_call <- function(ctx) {
 callables <- list(
   couplr           = couplr_call,
   couplr_certified = function(ctx) couplr_call(ctx, certify = TRUE),
+  couplr_lazy      = function(ctx) couplr_call(ctx, memory_mode = "lazy"),
+  couplr_implicit  = function(ctx) couplr_call(ctx, memory_mode = "implicit"),
   optmatch         = optmatch_call,
   MatchIt          = matchit_call,
   lap_solve        = function(ctx) assignment(ctx$cost, method = "jv"),

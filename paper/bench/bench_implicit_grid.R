@@ -32,7 +32,8 @@
 ##                    Rscript paper/bench/bench_implicit_grid.R --sweep=cloud
 ##
 ## Rows accumulate in paper/bench/results/implicit-grid-runs.csv and a cell
-## already in it is skipped, so a killed run resumes where it stopped.
+## already in it is skipped, so a killed run resumes where it stopped. The
+## rounds of every implicit solve accumulate in implicit-grid-rounds.csv.
 
 bench_dir <- local({
   f <- grep("^--file=", commandArgs(FALSE), value = TRUE)
@@ -90,7 +91,8 @@ if (QUICK) {
   base_cell$n_total <- 1200L
   sweeps <- list(
     dimension = list(vary = "dim", levels = c(2L, 8L), seeds = 2L),
-    cloud     = list(vary = "cloud", levels = c("gaussian", "contested", "shell"),
+    cloud     = list(vary = "cloud",
+                     levels = c("gaussian", "shifted", "contested", "shell"),
                      seeds = 2L),
     caliper   = list(vary = "caliper", levels = c("none", "boundary"), seeds = 2L)
   )
@@ -149,7 +151,8 @@ measure_mode <- function(args) function() {
     possible_edges  = if (is.null(srch)) NA_real_ else srch$possible_edges,
     edges_evaluated = if (is.null(srch)) NA_real_ else srch$edges_evaluated,
     max_arc = if (nrow(m$pairs)) max(m$pairs$distance) else NA_real_,
-    right_id = m$pairs$right_id
+    right_id = m$pairs$right_id,
+    rounds = if (is.null(srch$rounds)) NULL else as.data.frame(srch$rounds)
   )
 }
 
@@ -159,7 +162,7 @@ failed_mode <- function(status) {
        certified = NA, duality_gap = NA_real_, n_rounds = NA_integer_,
        seed_width = NA_real_, candidate_edges = NA_real_,
        possible_edges = NA_real_, edges_evaluated = NA_real_,
-       max_arc = NA_real_, right_id = NULL)
+       max_arc = NA_real_, right_id = NULL, rounds = NULL)
 }
 
 ## An untimed solve, for the questions the grid asks before it times anything.
@@ -238,6 +241,52 @@ record <- function(sweep, cell, seed_index, seed, caliper_value, mode, r,
   write.csv(runs, runs_csv, row.names = FALSE)
 }
 
+## ---- the loop, round by round ----------------------------------------------
+## What the implicit solve of a cell did in each round, as the package reports
+## it in the `search$rounds` element of its result: among others the pairs held
+## when the round began (`candidate_pairs`), the pairs the round added
+## (`pairs_added`) and the pairs it priced (`n_evaluated`). One row per round,
+## keyed as the runs are.
+rounds_csv <- file.path(results_dir, "implicit-grid-rounds.csv")
+round_rows <- if (file.exists(rounds_csv)) {
+  read.csv(rounds_csv, stringsAsFactors = FALSE)
+} else {
+  data.frame()
+}
+
+have_rounds <- function(sweep, cell, seed_index) {
+  nrow(round_rows) > 0 &&
+    any(round_rows$sweep == sweep & round_rows$cloud == cell$cloud &
+          round_rows$dim == cell$dim & round_rows$n_total == cell$n_total &
+          round_rows$caliper == cell$caliper &
+          round_rows$seed_index == seed_index)
+}
+
+record_rounds <- function(sweep, cell, seed_index, seed, r) {
+  if (is.null(r$rounds) || !nrow(r$rounds) || have_rounds(sweep, cell, seed_index)) {
+    return(invisible(NULL))
+  }
+  new <- cbind(data.frame(
+    sweep = sweep, cloud = cell$cloud, dim = cell$dim, n_total = cell$n_total,
+    caliper = cell$caliper, seed_index = seed_index, seed = seed,
+    possible_edges = r$possible_edges, stringsAsFactors = FALSE), r$rounds)
+  round_rows <<- if (nrow(round_rows)) rbind(round_rows, new) else new
+  write.csv(round_rows, rounds_csv, row.names = FALSE)
+}
+
+## A cell whose timings were recorded without its rounds is solved once more in
+## implicit mode, untimed, for the rounds alone: the solve is deterministic, so
+## they are the rounds of the timed solve.
+backfill_rounds <- function(sweep, cell, seed_index) {
+  if (have_rounds(sweep, cell, seed_index)) return(invisible(NULL))
+  done <- runs[cell_rows(sweep, cell, seed_index) &
+                 runs$memory_mode == "implicit", ]
+  if (nrow(done) != 1L || done$status != "ok") return(invisible(NULL))
+  cl <- make_cloud(cell$cloud, cell$n_total, cell$dim, done$seed)
+  record_rounds(sweep, cell, seed_index, done$seed,
+                run_mode(cl, "implicit", done$caliper_value))
+}
+
 cat("couplr edge-generation grid: the loop away from one cloud\n")
 cat("repo: ", repo_root, "\n", sep = "")
 cat("sweeps: ", paste(names(sweeps), collapse = ", "),
@@ -254,6 +303,7 @@ for (sweep_name in names(sweeps)) {
       if (have_cell(sweep_name, cell, seed_index)) {
         cat(sprintf("%s / %s / seed %d: already recorded, skipping\n",
                     sweep_name, as.character(level), seed_index))
+        backfill_rounds(sweep_name, cell, seed_index)
         next
       }
       seed <- cell_seed(cell, seed_index)
@@ -308,6 +358,7 @@ for (sweep_name in names(sweeps)) {
 
       record(sweep_name, cell, seed_index, seed, caliper_value, "implicit", imp,
              equal, gap)
+      record_rounds(sweep_name, cell, seed_index, seed, imp)
       record(sweep_name, cell, seed_index, seed, caliper_value, "lazy", lazy)
       if (!is.null(dense))
         record(sweep_name, cell, seed_index, seed, caliper_value, "dense", dense)

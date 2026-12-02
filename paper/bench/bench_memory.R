@@ -32,17 +32,11 @@ bench_dir <- local({
   dirname(normalizePath(sub("^--file=", "", f[1]), winslash = "/"))
 })
 source(file.path(bench_dir, "bench_setup.R"))
+source(file.path(bench_dir, "bench_common.R"))
 
 argv <- commandArgs(TRUE)
-arg_value <- function(name, default = NA_character_) {
-  hit <- argv[grepl(paste0("^--", name, "="), argv)]
-  if (!length(hit)) return(default)
-  sub(paste0("^--", name, "="), "", hit[1])
-}
 IS_WORKER <- any(argv == "--worker")
 QUICK     <- any(argv == "--quick")
-
-`%||%` <- function(a, b) if (is.null(a)) b else a
 
 options(pkg.build_extra_flags = FALSE)
 
@@ -69,7 +63,6 @@ arm_baseline <- c(dense_matrix = "baseline", dense = "baseline",
                   optmatch = "baseline_alt", MatchIt = "baseline_alt")
 
 run_arm <- function(arm, n_total) {
-  source(file.path(bench_dir, "bench_common.R"), local = TRUE)
   if (arm %in% c("baseline", "baseline_alt")) {
     return(list(n_pairs = 0L, total_cost = 0))
   }
@@ -82,10 +75,7 @@ run_arm <- function(arm, n_total) {
     return(list(n_pairs = 0L, total_cost = sum(dim(cm))))
   }
   if (arm %in% c("dense", "lazy", "implicit")) {
-    args <- list(left = tr, right = ct, vars = covars,
-                 distance = "mahalanobis", memory_mode = arm)
-    if (arm != "implicit") args$method <- "jv"
-    m <- do.call(match_couples, args)
+    m <- couplr_workflow(d, arm, method = if (arm != "implicit") "jv")
     return(list(n_pairs = nrow(m$pairs), total_cost = sum(m$pairs$distance)))
   }
   if (arm == "optmatch") {
@@ -106,34 +96,24 @@ run_arm <- function(arm, n_total) {
 ## One process, one cell. Everything the arm needs is loaded before the timer
 ## starts, so the baseline cell of the same column carries the same loads.
 if (IS_WORKER) {
-  arm <- arg_value("arm")
-  n_total <- as.integer(arg_value("n"))
-  out <- arg_value("out")
+  arm <- arg_value(argv, "arm")
+  n_total <- as.integer(arg_value(argv, "n"))
+  out <- arg_value(argv, "out")
 
   suppressPackageStartupMessages({
     for (p in arm_needs[[arm]]) library(p, character.only = TRUE)
     load_couplr()
-    if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
-      RhpcBLASctl::blas_set_num_threads(1); RhpcBLASctl::omp_set_num_threads(1)
-    }
   })
-  Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1",
-             MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1")
+  pin_single_thread()
 
-  gc(reset = TRUE, full = TRUE, verbose = FALSE)
-  t0 <- proc.time()[["elapsed"]]
-  res <- tryCatch(run_arm(arm, n_total),
-                  error = function(e) list(n_pairs = NA_integer_,
-                                           total_cost = NA_real_,
-                                           error = conditionMessage(e)))
-  elapsed <- proc.time()[["elapsed"]] - t0
-  heap_mb <- sum(gc(verbose = FALSE)[, "max used"] * c(56, 8)) / 1e6
+  res <- NULL
+  measured <- measure_call(function() res <<- run_arm(arm, n_total))
 
   write.csv(data.frame(
-    arm = arm, n_total = n_total, elapsed_s = round(elapsed, 3),
-    heap_peak_mb = round(heap_mb, 1),
+    arm = arm, n_total = n_total, elapsed_s = measured$elapsed_s,
+    heap_peak_mb = measured$heap_peak_mb,
     n_pairs = res$n_pairs %||% NA_integer_,
-    status = if (is.null(res$error)) "ok" else paste0("error: ", res$error),
+    status = measured$status, self_peak_mb = measured$self_peak_mb,
     stringsAsFactors = FALSE
   ), out, row.names = FALSE)
   quit(save = "no", status = 0L)
@@ -146,36 +126,25 @@ out_csv     <- file.path(results_dir, "memory-results.csv")
 ## memory dispatcher warns from is read out of it rather than restated here.
 load_couplr()
 
-sizes <- if (QUICK) c(1000L, 2000L) else c(2000L, 5000L, 10000L, 20000L)
+sizes <- if (QUICK) c(1000L, 2000L) else
+  c(2000L, 5000L, 10000L, 20000L, 50000L)
+sizes <- restrict_grid(data.frame(n_total = sizes), argv)$n_total
 arms  <- if (QUICK) c("baseline", "dense_matrix", "dense", "implicit") else
   names(arm_needs)
 TIMEOUT_S <- if (QUICK) 300 else 1800
 
-## The platform's `time` utility is what sees the peak: R cannot report its own
-## process high-water mark portably, and `gc()` sees only the R heap.
-peak_reader <- switch(Sys.info()[["sysname"]],
-  Darwin = list(
-    cmd = "/usr/bin/time", pre = "-l",
-    parse = function(lines) {
-      hit <- grep("maximum resident set size", lines, value = TRUE)
-      if (!length(hit)) return(NA_real_)
-      as.numeric(sub("^[^0-9]*([0-9]+).*$", "\\1", hit[1])) / 1e6  # bytes -> MB
-    }),
-  Linux = list(
-    cmd = "/usr/bin/time", pre = "-v",
-    parse = function(lines) {
-      hit <- grep("Maximum resident set size", lines, value = TRUE)
-      if (!length(hit)) return(NA_real_)
-      as.numeric(sub("^.*:\\s*([0-9]+).*$", "\\1", hit[1])) / 1e3  # kB -> MB
-    }),
-  NULL
+## Cells recorded and not run, by arm: the smallest size this holds from and
+## the reason, which becomes the status of the row.
+not_run <- list(
+  optmatch = list(from = 50000L, reason = paste(
+    "not run: exceeded the 600 s limit of the preliminary run in the scaling",
+    "stage at this size")),
+  MatchIt  = list(from = 50000L, reason = paste(
+    "not run: exceeded the 600 s limit of the preliminary run in the scaling",
+    "stage at this size"))
 )
-if (is.null(peak_reader) || !file.exists(peak_reader$cmd)) {
-  message("No external peak-RSS reader on this platform; the process peak ",
-          "column will be NA and only the R heap peak is measured. Run this ",
-          "script on the machine the paper's timings come from.")
-  peak_reader <- NULL
-}
+
+reader <- peak_reader()
 
 rscript <- file.path(R.home("bin"), "Rscript")
 script  <- file.path(bench_dir, "bench_memory.R")
@@ -184,6 +153,10 @@ script  <- file.path(bench_dir, "bench_memory.R")
 ## resumed run reads its own measurements back and re-derives them, so they are
 ## dropped here rather than being carried into a row that does not have them.
 DERIVED <- c("baseline_arm", "baseline_mb", "over_baseline_mb")
+## What a cell carries before the shape columns are added; a cell that was not
+## run or left no result has NA in the ones it lacks.
+MEASURED <- c("arm", "n_total", "elapsed_s", "heap_peak_mb", "n_pairs",
+              "status", "peak_rss_mb", "wall_s")
 results <- if (file.exists(out_csv)) {
   prior <- read.csv(out_csv, stringsAsFactors = FALSE)
   prior[, setdiff(names(prior), DERIVED), drop = FALSE]
@@ -204,31 +177,21 @@ for (n_total in sizes) {
       cat(sprintf("  %-13s n=%6d already recorded, skipping\n", arm, n_total))
       next
     }
-    tmp <- tempfile(fileext = ".csv")
-    ## Every path here can carry a space -- the repository, the temporary file,
-    ## R's own bin directory -- and system2() does not quote for us.
-    worker_args <- c(shQuote(script), "--worker", paste0("--arm=", arm),
-                     paste0("--n=", n_total), shQuote(paste0("--out=", tmp)))
-    cmd  <- if (is.null(peak_reader)) rscript else peak_reader$cmd
-    args <- if (is.null(peak_reader)) worker_args else
-      c(peak_reader$pre, shQuote(rscript), worker_args)
-
-    t0 <- proc.time()[["elapsed"]]
-    lines <- suppressWarnings(system2(cmd, args, stdout = TRUE, stderr = TRUE,
-                                      timeout = TIMEOUT_S))
-    wall <- proc.time()[["elapsed"]] - t0
-    peak_mb <- if (is.null(peak_reader)) NA_real_ else peak_reader$parse(lines)
-
-    row <- if (file.exists(tmp)) {
-      read.csv(tmp, stringsAsFactors = FALSE)
+    key <- data.frame(arm = arm, n_total = n_total, stringsAsFactors = FALSE)
+    skipped <- not_run[[arm]]
+    row <- if (!is.null(skipped) && n_total >= skipped$from) {
+      data.frame(key, status = skipped$reason, stringsAsFactors = FALSE)
     } else {
-      data.frame(arm = arm, n_total = n_total, elapsed_s = NA_real_,
-                 heap_peak_mb = NA_real_, n_pairs = NA_integer_,
-                 status = "worker produced no result", stringsAsFactors = FALSE)
+      tmp <- tempfile(fileext = ".csv")
+      ## Every path here can carry a space -- the repository, the temporary
+      ## file, R's own bin directory -- and system2() does not quote for us.
+      run_cell(rscript,
+               c(shQuote(script), "--worker", paste0("--arm=", arm),
+                 paste0("--n=", n_total), shQuote(paste0("--out=", tmp))),
+               tmp, TIMEOUT_S, key, reader)
     }
-    unlink(tmp)
-    row$peak_rss_mb <- round(peak_mb, 1)
-    row$wall_s <- round(wall, 2)
+    for (col in setdiff(MEASURED, names(row))) row[[col]] <- NA
+    row <- row[MEASURED]
     ## What the package would predict for the dense matrix at this shape: the
     ## bytes the matrix itself needs, and the four-fold estimate the memory
     ## dispatcher warns from.
@@ -253,13 +216,7 @@ if (!nrow(results)) {
   quit(save = "no", status = 0L)
 }
 
-floors <- results[results$arm %in% c("baseline", "baseline_alt"),
-                  c("n_total", "arm", "peak_rss_mb")]
-tab <- results
-tab$baseline_arm <- unname(arm_baseline[tab$arm])
-tab$baseline_mb <- floors$peak_rss_mb[match(paste(tab$n_total, tab$baseline_arm),
-                                            paste(floors$n_total, floors$arm))]
-tab$over_baseline_mb <- round(tab$peak_rss_mb - tab$baseline_mb, 1)
+tab <- add_baseline(results, arm_baseline)
 tab <- tab[order(tab$n_total, tab$arm), ]
 write.csv(tab, out_csv, row.names = FALSE)
 

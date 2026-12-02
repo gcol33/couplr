@@ -15,7 +15,8 @@ benchmark_stages <- function(default_only = FALSE) {
       outputs = "memory-results.csv"),
     implicit_grid = list(
       script = "bench_implicit_grid.R", default = TRUE,
-      outputs = c("implicit-grid-runs.csv", "implicit-grid-results.csv")),
+      outputs = c("implicit-grid-runs.csv", "implicit-grid-results.csv",
+                  "implicit-grid-rounds.csv")),
     path = list(
       script = "bench_path.R", default = TRUE,
       outputs = c("path-results.csv", "path-points.csv", "path-checkpoint.rds")),
@@ -39,7 +40,13 @@ benchmark_stages <- function(default_only = FALSE) {
     cardinality = list(
       script = "bench_cardinality.R", default = TRUE,
       outputs = c("cardinality-results.csv", "cardinality-runs.csv",
-                  "cardinality-values.csv"))
+                  "cardinality-values.csv")),
+    sparse = list(
+      script = "bench_sparse.R", default = TRUE,
+      outputs = c("sparse-results.csv", "sparse-runs.csv")),
+    fullmatch = list(
+      script = "bench_fullmatch.R", default = TRUE,
+      outputs = c("fullmatch-results.csv", "fullmatch-runs.csv"))
   )
   if (default_only) {
     stages <- Filter(function(stage) stage$default, stages)

@@ -159,6 +159,13 @@
     certificate = certificate
   )
 
+  # The potentials the result carries are the ones its certificate was decided
+  # on: when the exact reading recovered potentials from the matching, their
+  # doubles replace the potentials of the last restricted master.
+  recovered <- .recovered_duals(certificate)
+  if (!is.null(recovered)) {
+    duals <- recovered
+  }
   out$u <- duals$u
   out$v <- duals$v
   out$search <- list(

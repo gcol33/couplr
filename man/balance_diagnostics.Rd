@@ -50,7 +50,14 @@ balance_diagnostics(result, ...)
 
 \method{summary}{balance_diagnostics}(object, ...)
 
-\method{plot}{balance_diagnostics}(x, type = c("love", "histogram", "variance"), threshold = 0.1, ...)
+\method{plot}{balance_diagnostics}(
+  x,
+  type = c("love", "histogram", "variance"),
+  threshold = 0.1,
+  main = NULL,
+  xlab = NULL,
+  ...
+)
 
 \method{autoplot}{balance_diagnostics}(
   object,
@@ -85,6 +92,9 @@ subclass_result)}
 \item{type}{Type of plot: "love" (default), "histogram", or "variance"}
 
 \item{threshold}{Threshold for standardized differences (default: 0.1)}
+
+\item{main, xlab}{For the Love plot: title and x-axis label. The default
+draws no title and labels the axis "Standardized mean difference".}
 }
 \value{
 An S3 object of class \code{balance_diagnostics} containing:

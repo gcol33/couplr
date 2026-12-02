@@ -95,8 +95,7 @@ come from an \code{id} column, from row names, or are synthesized.}
 \item{time_limit}{Seconds the search may run (default: 30). A search that
 stops on the clock returns a result that depends on the speed of the
 machine. Set \code{time_limit = Inf} and bound the search with \code{node_limit}
-to control the amount of search independently of machine speed.
-Floating-point ties can change the search order across platforms.}
+to control the amount of search independently of machine speed.}
 
 \item{node_limit}{Branch-and-bound nodes the search may open, counted over
 all of its stages (default: 500).}

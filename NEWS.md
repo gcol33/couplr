@@ -1,3 +1,31 @@
+# couplr 2.0.1
+
+## Certificates
+
+* **`potentials()` of an implicit-mode result returns the potentials its
+  certificate was decided on.** When the exact check recovered potentials
+  from the matching, the result kept the potentials of the last restricted
+  master, which could violate dual feasibility on pairs outside the stored
+  set although the matching was certified. Passed back to
+  `verify_assignment()`, they reported a certified matching as not
+  certified. The result now carries the recovered potentials as doubles.
+
+## Plots
+
+* `plot()` of a `balance_diagnostics` object draws the Love plot without a
+  title by default, labels its axis "Standardized mean difference", and
+  lists the points beyond the threshold in the legend. `main` and `xlab`
+  set a title and another axis label.
+* `plot()` of a `couplr_path` labels the swept restriction in words, draws
+  certified points filled and points without a certificate open, and
+  writes the axis values horizontally.
+
+## Documentation
+
+* `?cardinality_match` no longer says that ties can change the search
+  order across platforms; the selection search is compiled without fused
+  multiply-add since 2.0.0.
+
 # couplr 2.0.0
 
 ## Classes and methods

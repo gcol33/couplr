@@ -704,11 +704,15 @@ print.summary.balance_diagnostics <- function(x, ...) {
 #'   standardized differences, `"histogram"` or `"variance"`.
 #' @param threshold For `plot()`: position of the reference line for the
 #'   standardized differences (default 0.1).
+#' @param main,xlab For the Love plot: title and x-axis label. The default
+#'   draws no title and labels the axis "Standardized mean difference".
 #' @rdname balance_diagnostics
 #' @export
 plot.balance_diagnostics <- function(x,
                                      type = c("love", "histogram", "variance"),
                                      threshold = 0.1,
+                                     main = NULL,
+                                     xlab = NULL,
                                      ...) {
   type <- match.arg(type)
 
@@ -728,30 +732,40 @@ plot.balance_diagnostics <- function(x,
       vars <- vars[ord]
       span <- max(abs(c(std_diffs, before)), na.rm = TRUE)
 
-      # Set up plot area
-      old_par <- graphics::par(mar = c(4, 8, 3, 2))
+      # The top margin holds a title only when one is given
+      titled <- !is.null(main) && nzchar(main)
+      old_par <- graphics::par(mar = c(4, 8, if (titled) 3 else 1, 2))
       on.exit(graphics::par(old_par))
 
-      # Plot
+      beyond <- abs(std_diffs) > threshold
       graphics::plot(std_diffs, seq_len(n),
                      xlim = range(c(-span * 1.1, span * 1.1, -threshold, threshold)),
                      yaxt = "n",
-                     xlab = "Standardized Difference",
+                     xlab = if (is.null(xlab)) "Standardized mean difference" else xlab,
                      ylab = "",
-                     main = "Balance: Standardized Differences",
+                     main = if (titled) main else "",
                      pch = 19,
-                     col = ifelse(abs(std_diffs) > threshold, "firebrick", "steelblue"),
+                     col = ifelse(beyond, "firebrick", "steelblue"),
                      ...)
       graphics::axis(2, at = seq_len(n), labels = vars, las = 1, cex.axis = 0.8)
       graphics::abline(v = 0, lty = 1, col = "gray50")
       graphics::abline(v = c(-threshold, threshold), lty = 2, col = "firebrick")
+      key <- data.frame(label = "after matching", pch = 19, col = "steelblue")
+      if (any(beyond, na.rm = TRUE)) {
+        key <- rbind(key, data.frame(
+          label = paste0("after matching, beyond ", threshold),
+          pch = 19, col = "firebrick"))
+      }
       if (!is.null(before)) {
         graphics::points(before, seq_len(n), pch = 1, col = "gray40")
         graphics::segments(before, seq_len(n), std_diffs, seq_len(n),
                            col = "gray70")
-        graphics::legend("bottomright", c("before matching", "after matching"),
-                         pch = c(1, 19), col = c("gray40", "steelblue"),
-                         bty = "n", cex = 0.8)
+        key <- rbind(data.frame(label = "before matching", pch = 1,
+                                col = "gray40"), key)
+      }
+      if (nrow(key) > 1L) {
+        graphics::legend("bottomright", key$label, pch = key$pch,
+                         col = key$col, bty = "n", cex = 0.8)
       }
     },
     histogram = {

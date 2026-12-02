@@ -76,7 +76,6 @@
 #'   stops on the clock returns a result that depends on the speed of the
 #'   machine. Set `time_limit = Inf` and bound the search with `node_limit`
 #'   to control the amount of search independently of machine speed.
-#'   Floating-point ties can change the search order across platforms.
 #' @param node_limit Branch-and-bound nodes the search may open, counted over
 #'   all of its stages (default: 500).
 #' @param method LAP solver method for the heuristic's initial match

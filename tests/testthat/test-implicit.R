@@ -512,3 +512,25 @@ test_that("match_couples() refuses a named solver the memory mode cannot run", {
                           memory_mode = "lazy", max_distance = 0.3)
   expect_identical(capped$status, "partial")
 })
+
+test_that("the potentials of an implicit result certify its matching", {
+  skip_on_cran()
+  set.seed(1)
+  units <- function(k) {
+    data.frame(id = seq_len(k), age = sample(20:60, k, TRUE),
+               a = rbinom(k, 1, 0.3), b = rbinom(k, 1, 0.5),
+               g = sample(1:5, k, TRUE))
+  }
+  left <- units(1200)
+  right <- units(1500)
+  right$id <- right$id + 1200L
+  cost <- as.matrix(compute_distances(left, right,
+                                      vars = c("age", "a", "b", "g"),
+                                      distance = "mahalanobis"))
+  loop <- assignment(cost, memory_mode = "implicit")
+  expect_identical(certificate(loop)$exact_duals_source, "recovered")
+
+  checked <- verify_assignment(loop$match, cost, duals = potentials(loop))
+  expect_true(checked$certified_optimal)
+  expect_identical(checked$arithmetic, "exact")
+})

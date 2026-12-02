@@ -332,6 +332,19 @@ verify_assignment <- function(x, cost = NULL, duals = NULL,
        transposed = transposed, lazy = lazy, n = n, m = m)
 }
 
+# The recovered potentials of an exact certificate as doubles, or NULL when
+# the certificate was not decided on recovered potentials. `exact_u` and
+# `exact_v` hold each potential as an expansion, one row per potential, and
+# the double nearest to a potential is the sum of its row.
+.recovered_duals <- function(certificate) {
+  if (is.null(certificate) ||
+      !identical(certificate$exact_duals_source, "recovered") ||
+      is.null(certificate$exact_u) || is.null(certificate$exact_v)) {
+    return(NULL)
+  }
+  list(u = rowSums(certificate$exact_u), v = rowSums(certificate$exact_v))
+}
+
 # A complete matching made exactly optimal on `cost`. The solvers compare
 # doubles, and on costs whose differences sit below their rounding a solver can
 # return a matching that an alternating cycle or path of exactly negative cost

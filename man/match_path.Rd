@@ -96,7 +96,8 @@ path used.}
 \code{"balance"} (one row per point and variable).}
 
 \item{threshold}{For \code{plot()}: reference line for the largest absolute
-standardized difference (default 0.1).}
+standardized difference (default 0.1). The plot draws certified points
+filled and points without a certificate open.}
 }
 \value{
 An object of class \code{couplr_path}: \verb{$path}, one row per point,

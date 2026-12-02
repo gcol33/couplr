@@ -424,18 +424,31 @@ as.data.frame.couplr_path <- function(x, row.names = NULL, optional = FALSE,
 
 #' @rdname match_path
 #' @param threshold For `plot()`: reference line for the largest absolute
-#'   standardized difference (default 0.1).
+#'   standardized difference (default 0.1). The plot draws certified points
+#'   filled and points without a certificate open.
 #' @export
 plot.couplr_path <- function(x, threshold = 0.1, ...) {
   p <- x$path
   v <- p[[x$vary]]
   finite <- is.finite(v)
-  old <- graphics::par(mfrow = c(1, 2), mar = c(4.2, 4.2, 1, 1))
+  xlab <- if (identical(x$vary, "max_distance")) {
+    "Maximum pair distance"
+  } else {
+    paste("Caliper on", x$vary)
+  }
+  # Filled points are certified optimal, open points are not.
+  certified <- p$certified[finite] %in% TRUE
+  pch <- ifelse(certified, 19, 1)
+  old <- graphics::par(mfrow = c(1, 2), mar = c(4.2, 4.6, 1, 1), las = 1)
   on.exit(graphics::par(old), add = TRUE)
-  graphics::plot(v[finite], p$n_matched[finite], type = "b", pch = 19,
-                 xlab = x$vary, ylab = "Matched pairs", ...)
-  graphics::plot(v[finite], p$max_abs_std_diff[finite], type = "b", pch = 19,
-                 xlab = x$vary, ylab = "Largest |std. difference|",
+  graphics::plot(v[finite], p$n_matched[finite], type = "b", pch = pch,
+                 xlab = xlab, ylab = "Matched pairs", ...)
+  if (!all(certified)) {
+    graphics::legend("bottomright", c("certified optimal", "not certified"),
+                     pch = c(19, 1), bty = "n", cex = 0.8)
+  }
+  graphics::plot(v[finite], p$max_abs_std_diff[finite], type = "b", pch = pch,
+                 xlab = xlab, ylab = "Largest |std. difference|",
                  ylim = range(c(0, threshold, p$max_abs_std_diff[finite]),
                               na.rm = TRUE), ...)
   graphics::abline(h = threshold, lty = 2)

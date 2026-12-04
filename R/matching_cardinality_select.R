@@ -254,10 +254,13 @@
 # pairing of its units, read exactly, with the distance it costs and the cut
 # its potentials give.
 .select_pairing <- function(ctx, sel) {
-  key <- paste(c(sel$left, 0L, sel$right), collapse = ",")
-  hit <- ctx$cache[[key]]
-  if (!is.null(hit)) {
-    return(hit)
+  units <- list(left = sort(as.integer(sel$left)), right = sort(as.integer(sel$right)))
+  key <- .select_key(units)
+  bucket <- ctx$cache[[key]]
+  for (entry in bucket) {
+    if (identical(entry$units, units)) {
+      return(entry$out)
+    }
   }
   fl <- .cardinality_flow(ctx$problem, ctx$index, edits = .select_pin(ctx$index, sel),
                           cost = ctx$cost, warm = ctx$warm)
@@ -272,8 +275,18 @@
     out$distance <- lap_exact_dot(fl$problem$arcs$cost[pair], fl$flow[pair])
     out$exact_duals <- .select_lift(ctx, sel, fl$exact_duals)
   }
-  ctx$cache[[key]] <- out
+  ctx$cache[[key]] <- c(bucket, list(list(units = units, out = out)))
   out
+}
+
+# The name of a selection's slot in the cache: its two sizes and, per side, a
+# sum of a multiplicative hash of its unit indices. Its length stays bounded at
+# any problem size; selections that share a name sit in one slot and are told
+# apart by their full unit lists.
+.select_key <- function(units) {
+  h <- function(i) sum((as.numeric(i) * 2654435761) %% 4294967291)
+  sprintf("%d:%d:%.0f:%.0f", length(units$left), length(units$right),
+          h(units$left), h(units$right))
 }
 
 # A pinned solve's pair potentials raised on the units outside the selection

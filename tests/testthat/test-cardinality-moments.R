@@ -569,3 +569,19 @@ test_that("coefficients refuse a spec that was not normalized", {
   expect_error(.moment_coefficients(list(var = "x"), pools$left, pools$right),
                "must be a normalized moment spec", fixed = TRUE)
 })
+
+
+test_that("a selection of thousands of units is solved and cached", {
+  pools <- moment_pools(n = 1500, m = 1500, seed = 7)
+  tol <- 0.05 * pooled_sd(pools$left$x, pools$right$x)
+  m <- cardinality_match(pools$left, pools$right, vars = c("x", "y"),
+                         moments = list(list(var = "x", stat = "mean_diff",
+                                             max = tol, min = -tol)),
+                         node_limit = 2)
+  g <- glance(m)
+  expect_gt(g$n_pairs, 1100L)
+  expect_true(g$size_certified)
+  expect_lte(abs(mean(pools$left$x[match(m$pairs$left_id, pools$left$id)]) -
+                 mean(pools$right$x[match(m$pairs$right_id, pools$right$id)])),
+             tol + 1e-9)
+})

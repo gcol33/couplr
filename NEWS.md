@@ -28,6 +28,17 @@
   `verify_assignment()`, they reported a certified matching as not
   certified. The result now carries the recovered potentials as doubles.
 
+## Cardinality matching
+
+* **`cardinality_match()` with moment constraints no longer stops on large
+  samples.** Its search cached each pinned solve under a name built from the
+  indices of every selected unit, and R refuses names longer than 10,000
+  bytes, so a search whose sample held more than about 2,000 units stopped
+  with "variable names are limited to 10000 bytes". The cache name is now a
+  fixed-length hash of the selection, and selections that share one are
+  told apart by their unit lists. Found by the benchmark of moment-balanced
+  designs at 5,000 units and more.
+
 ## Plots
 
 * `plot()` of a `balance_diagnostics` object draws the Love plot without a

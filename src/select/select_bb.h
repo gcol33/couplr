@@ -756,7 +756,16 @@ private:
         apply_bounds(node);
         if (node.basis) lp_.load(*node.basis);
 
+        double proven = node.bound;
         for (int64_t round = 0;; ++round) {
+            // A budget spent between rounds stops the search here: the node
+            // goes back among the open nodes with the bound proved for it so
+            // far, so the bound the search reports still covers its subtree.
+            if (round > 0 && stop_now()) {
+                node.bound = proven;
+                open_.push(active_);
+                return nullptr;
+            }
             const LpStatus status = lp_.solve(limits_.lp_iteration_limit);
             if (status == LpStatus::infeasible &&
                 proves_infeasible(lp_.infeasibility_duals())) return nullptr;
@@ -767,6 +776,7 @@ private:
                 const Box box{&lower_, &upper_};
                 const RigorousBound rb = rigorous_bound(prob_.c, prob_.rows, box, lp_.y());
                 lb = std::max(lb, rb.value);
+                proven = std::max(proven, lb);
                 // At the root a fix is a restart: the relaxation over the
                 // smaller problem has new duals, which may prove more.
                 if (!prunes(lb) && fix_by_reduced_cost(node, rb) > 0 && is_root(node) &&

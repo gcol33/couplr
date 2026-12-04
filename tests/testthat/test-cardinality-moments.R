@@ -571,13 +571,31 @@ test_that("coefficients refuse a spec that was not normalized", {
 })
 
 
+test_that("a moment search stops within its time limit", {
+  skip_on_cran()
+  pools <- moment_pools(n = 1500, m = 1500, seed = 7)
+  moments <- lapply(c("x", "y"), function(v) {
+    tol <- 0.05 * pooled_sd(pools$left[[v]], pools$right[[v]])
+    list(var = v, stat = "mean_diff", max = tol, min = -tol)
+  })
+  started <- proc.time()[["elapsed"]]
+  m <- cardinality_match(pools$left, pools$right, vars = c("x", "y"),
+                         moments = moments, time_limit = 2, node_limit = Inf)
+  elapsed <- proc.time()[["elapsed"]] - started
+  g <- glance(m)
+  expect_lt(elapsed, 10)
+  expect_identical(g$stopped_on, "time_limit")
+  expect_false(g$certified)
+  expect_gte(g$best_possible, g$n_pairs)
+})
+
 test_that("a selection of thousands of units is solved and cached", {
   pools <- moment_pools(n = 1500, m = 1500, seed = 7)
   tol <- 0.05 * pooled_sd(pools$left$x, pools$right$x)
   m <- cardinality_match(pools$left, pools$right, vars = c("x", "y"),
                          moments = list(list(var = "x", stat = "mean_diff",
                                              max = tol, min = -tol)),
-                         node_limit = 2)
+                         node_limit = 2, time_limit = Inf)
   g <- glance(m)
   expect_gt(g$n_pairs, 1100L)
   expect_true(g$size_certified)

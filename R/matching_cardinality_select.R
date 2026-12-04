@@ -401,6 +401,12 @@
   supply[[1L]] <- total
   supply[[2L]] <- -total
   repeat {
+    # The solve runs inside the search's budget; one the clock stops gives no
+    # cut.
+    remaining <- .cardinality_remaining(ctx$deadline)
+    if (remaining <= 0) {
+      return(NULL)
+    }
     n_pairs <- length(net$left)
     lower <- c(sup$a, sup$b, numeric(n_pairs))
     upper <- c(sup$a, sup$b, rep(total, n_pairs))
@@ -416,7 +422,7 @@
                              net$cost, tol = 1e-12, relax_eps = 1e-18,
                              max_augmentations = 0, return_potentials = TRUE,
                              warm_flow = warm_flow, warm_potential = warm_potential,
-                             time_limit = Inf)
+                             time_limit = remaining)
     if (!identical(solved$status, "optimal")) {
       return(NULL)
     }
@@ -524,7 +530,7 @@
   # The largest matched sample with no moment row, solved exactly. It bounds
   # every tier, and when it already satisfies every moment row it is the
   # answer: the optimum of a relaxation that is feasible for the problem.
-  free <- .cardinality_flow(problem, index, cost = cost)
+  free <- .cardinality_flow(problem, index, cost = cost, time_limit = time_limit)
   index <- .cardinality_current_index(index)
   free_ok <- !.cardinality_no_flow(free$status) &&
     !identical(free$status, "interrupted")

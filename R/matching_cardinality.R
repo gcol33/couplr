@@ -72,9 +72,10 @@
 #'   score.
 #' @param left_id,right_id Name of the id column on each side. When absent, ids
 #'   come from an `id` column, from row names, or are synthesized.
-#' @param time_limit Seconds the search may run (default: 30). A search that
-#'   stops on the clock returns a result that depends on the speed of the
-#'   machine. Set `time_limit = Inf` and bound the search with `node_limit`
+#' @param time_limit Seconds the search may run (default: 30), counted from
+#'   its first solve. Building the network before it and pairing the returned
+#'   sample after it come on top. A search that stops on the clock returns a
+#'   result that depends on the speed of the machine. Set `time_limit = Inf` and bound the search with `node_limit`
 #'   to control the amount of search independently of machine speed.
 #' @param node_limit Branch-and-bound nodes the search may open, counted over
 #'   all of its stages (default: 500).

@@ -39,6 +39,18 @@
   told apart by their unit lists. Found by the benchmark of moment-balanced
   designs at 5,000 units and more.
 
+* **The moment search of `cardinality_match()` keeps to `time_limit`.** The
+  clock was read only between branch-and-bound nodes, and neither the
+  opening relaxation nor the transportation solves behind the distance cuts
+  were bounded by it, so one root node could run far past the limit (411 s
+  against 300 s at 10,000 units). The clock is now read between the rounds
+  of a node, a node stopped there stays open with the bound proved for it,
+  and every solve inside the search runs on what remains of the budget.
+  Building the network and pairing the returned sample come on top of the
+  limit. A search whose opening relaxation alone outlasts the limit now
+  returns no pairs; set `time_limit = Inf` and bound the search with
+  `node_limit` for such problems.
+
 ## Plots
 
 * `plot()` of a `balance_diagnostics` object draws the Love plot without a

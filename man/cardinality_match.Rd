@@ -92,9 +92,10 @@ score.}
 \item{left_id, right_id}{Name of the id column on each side. When absent, ids
 come from an \code{id} column, from row names, or are synthesized.}
 
-\item{time_limit}{Seconds the search may run (default: 30). A search that
-stops on the clock returns a result that depends on the speed of the
-machine. Set \code{time_limit = Inf} and bound the search with \code{node_limit}
+\item{time_limit}{Seconds the search may run (default: 30), counted from
+its first solve. Building the network before it and pairing the returned
+sample after it come on top. A search that stops on the clock returns a
+result that depends on the speed of the machine. Set \code{time_limit = Inf} and bound the search with \code{node_limit}
 to control the amount of search independently of machine speed.}
 
 \item{node_limit}{Branch-and-bound nodes the search may open, counted over

@@ -1,3 +1,17 @@
+# couplr 2.0.2
+
+## Plots
+
+* The Love plot of `plot()` on a balance diagnostics object draws its
+  variable names and legend at full text size, places the legend below the
+  axis instead of over the data, sizes the left margin to the longest
+  variable name and sets the x-axis range from the plotted differences and
+  the threshold lines instead of mirroring the largest difference. The key
+  for differences beyond the threshold reads "after, beyond" followed by the threshold.
+* `plot()` on a caliper path draws its legend at full text size, centred
+  above the two panels instead of inside the left one, and uses narrower
+  margins.
+
 # couplr 2.0.1
 
 ## Memory

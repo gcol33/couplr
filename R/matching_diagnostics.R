@@ -730,16 +730,37 @@ plot.balance_diagnostics <- function(x,
       std_diffs <- std_diffs[ord]
       before <- before[ord]
       vars <- vars[ord]
-      span <- max(abs(c(std_diffs, before)), na.rm = TRUE)
+      limits <- range(c(std_diffs, before, -threshold, threshold), finite = TRUE)
+      beyond <- abs(std_diffs) > threshold
+      key <- data.frame(label = "after matching", pch = 19, col = "steelblue")
+      if (any(beyond, na.rm = TRUE)) {
+        key <- rbind(key, data.frame(
+          label = paste0("after, beyond ", threshold),
+          pch = 19, col = "firebrick"))
+      }
+      if (!is.null(before)) {
+        key <- rbind(data.frame(label = "before matching", pch = 1,
+                                col = "gray40"), key)
+      }
 
-      # The top margin holds a title only when one is given
+      # Reserve space below the axis for a single row or a stacked key.
+      items <- nrow(key)
+      char_width <- graphics::par("cin")[1L] * graphics::par("cex")
+      key_width <- items * max(graphics::strwidth(key$label, units = "inches")) +
+        (2 * items + 0.5) * char_width
+      one_row <- key_width <= graphics::par("fin")[1L]
+      key_rows <- if (items == 1L) 0L else if (one_row) 1L else items
+
       titled <- !is.null(main) && nzchar(main)
-      old_par <- graphics::par(mar = c(4, 8, if (titled) 3 else 1, 2))
+      label_width <- max(graphics::strwidth(vars, units = "inches",
+                                            cex = graphics::par("cex.axis")))
+      left <- 2.5 + label_width / graphics::par("csi")
+      bottom <- if (key_rows) 5 + key_rows else 4.5
+      old_par <- graphics::par(mar = c(bottom, left, if (titled) 3 else 1, 1))
       on.exit(graphics::par(old_par))
 
-      beyond <- abs(std_diffs) > threshold
       graphics::plot(std_diffs, seq_len(n),
-                     xlim = range(c(-span * 1.1, span * 1.1, -threshold, threshold)),
+                     xlim = limits,
                      yaxt = "n",
                      xlab = if (is.null(xlab)) "Standardized mean difference" else xlab,
                      ylab = "",
@@ -747,25 +768,20 @@ plot.balance_diagnostics <- function(x,
                      pch = 19,
                      col = ifelse(beyond, "firebrick", "steelblue"),
                      ...)
-      graphics::axis(2, at = seq_len(n), labels = vars, las = 1, cex.axis = 0.8)
+      graphics::axis(2, at = seq_len(n), labels = vars, las = 1)
       graphics::abline(v = 0, lty = 1, col = "gray50")
       graphics::abline(v = c(-threshold, threshold), lty = 2, col = "firebrick")
-      key <- data.frame(label = "after matching", pch = 19, col = "steelblue")
-      if (any(beyond, na.rm = TRUE)) {
-        key <- rbind(key, data.frame(
-          label = paste0("after matching, beyond ", threshold),
-          pch = 19, col = "firebrick"))
-      }
       if (!is.null(before)) {
         graphics::points(before, seq_len(n), pch = 1, col = "gray40")
         graphics::segments(before, seq_len(n), std_diffs, seq_len(n),
                            col = "gray70")
-        key <- rbind(data.frame(label = "before matching", pch = 1,
-                                col = "gray40"), key)
       }
-      if (nrow(key) > 1L) {
-        graphics::legend("bottomright", key$label, pch = key$pch,
-                         col = key$col, bty = "n", cex = 0.8)
+      if (items > 1L) {
+        graphics::legend(graphics::grconvertX(0.5, from = "nfc"),
+                         graphics::grconvertY(0, from = "nfc"),
+                         legend = key$label, pch = key$pch, col = key$col,
+                         horiz = one_row, bty = "n",
+                         xjust = 0.5, yjust = 0, xpd = TRUE)
       }
     },
     histogram = {

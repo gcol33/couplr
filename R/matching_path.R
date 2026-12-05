@@ -439,18 +439,24 @@ plot.couplr_path <- function(x, threshold = 0.1, ...) {
   # Filled points are certified optimal, open points are not.
   certified <- p$certified[finite] %in% TRUE
   pch <- ifelse(certified, 19, 1)
-  old <- graphics::par(mfrow = c(1, 2), mar = c(4.2, 4.6, 1, 1), las = 1)
+  show_key <- !all(certified)
+  top <- if (show_key) 2.2 else 1
+  old <- graphics::par(mfrow = c(1, 2), mar = c(3.9, 3.9, top, 0.7),
+                       mgp = c(2.6, 0.7, 0), las = 1)
   on.exit(graphics::par(old), add = TRUE)
   graphics::plot(v[finite], p$n_matched[finite], type = "b", pch = pch,
                  xlab = xlab, ylab = "Matched pairs", ...)
-  if (!all(certified)) {
-    graphics::legend("bottomright", c("certified optimal", "not certified"),
-                     pch = c(19, 1), bty = "n", cex = 0.8)
-  }
   graphics::plot(v[finite], p$max_abs_std_diff[finite], type = "b", pch = pch,
                  xlab = xlab, ylab = "Largest |std. difference|",
                  ylim = range(c(0, threshold, p$max_abs_std_diff[finite]),
                               na.rm = TRUE), ...)
   graphics::abline(h = threshold, lty = 2)
+  if (show_key) {
+    # Center the shared key above the panels at their common edge.
+    graphics::legend(graphics::grconvertX(0, "nfc", "user"),
+                     graphics::grconvertY(1, "npc", "user"),
+                     c("certified optimal", "not certified"), pch = c(19, 1),
+                     horiz = TRUE, xjust = 0.5, yjust = 0, xpd = NA, bty = "n")
+  }
   invisible(x)
 }

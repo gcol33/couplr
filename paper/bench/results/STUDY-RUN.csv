@@ -1,2 +1,3 @@
 run,suite_wall_seconds,package_md5,stages
-source-r11,41171.58758187294,cfffa4eb3e9d14bc48b0a8ce7972eb44,memory;external;implicit;scaling;implicit_grid;path;regimes
+source-r13,71873.900452137,b3c8e29b55695d6b8db60451fc433ac2,memory;external;implicit;scaling;implicit_grid;path;regimes;caliper;sparse;fullmatch
+source-r15,15499.227202653885,732e3c79d646cd8f4d430c0a246029ae,cardinality

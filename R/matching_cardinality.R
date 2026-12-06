@@ -70,6 +70,9 @@
 #' @param calipers Named vector of caliper widths, each on a column of both
 #'   data frames: a matching variable or another one, such as a propensity
 #'   score.
+#' @param block_id Name of a grouping column in both data frames, such as a
+#'   site or a stratum. Pairs form only between units of the same group; the
+#'   restriction enters every engine as a forbidden pair, like a caliper.
 #' @param left_id,right_id Name of the id column on each side. When absent, ids
 #'   come from an `id` column, from row names, or are synthesized.
 #' @param time_limit Seconds the search may run (default: 30), counted from
@@ -242,6 +245,7 @@ cardinality_match <- function(left, right, vars,
                               sigma = NULL,
                               max_distance = Inf,
                               calipers = NULL,
+                              block_id = NULL,
                               left_id = NULL,
                               right_id = NULL,
                               time_limit = 30,
@@ -252,6 +256,13 @@ cardinality_match <- function(left, right, vars,
                               memory_mode = "auto") {
 
   engine <- match.arg(engine)
+
+  if (!is.null(block_id)) {
+    blocked <- .cardinality_blocks(left, right, block_id, calipers)
+    left <- blocked$left
+    right <- blocked$right
+    calipers <- blocked$calipers
+  }
 
   if (identical(engine, "heuristic")) {
     if (identical(memory_mode, "implicit")) {
@@ -361,6 +372,37 @@ cardinality_match <- function(left, right, vars,
 
   .cardinality_result(report, left, right, vars, left_ids, right_ids,
                       distance = distance, max_std_diff = max_std_diff)
+}
+
+# A block restriction is a caliper of width 1/2 on integer group codes: two
+# units of the same group differ by 0, of different groups by at least 1. The
+# codes ride along as a column of both frames, so the dense cost matrix, the
+# implicit cost spec, the Hall rows and the heuristic's match all forbid
+# cross-group pairs through the caliper path they already share.
+.cardinality_blocks <- function(left, right, block_id, calipers) {
+  if (!is.character(block_id) || length(block_id) != 1L || is.na(block_id)) {
+    stop("`block_id` is the name of one grouping column.", call. = FALSE)
+  }
+  for (side in list(list("left", left), list("right", right))) {
+    if (!block_id %in% names(side[[2]])) {
+      stop("`block_id` column '", block_id, "' is not in `", side[[1]], "`.",
+           call. = FALSE)
+    }
+    if (anyNA(side[[2]][[block_id]])) {
+      stop("`block_id` column '", block_id, "' has missing values in `",
+           side[[1]], "`: each unit needs a group.", call. = FALSE)
+    }
+  }
+  code_col <- ".couplr_block"
+  if (code_col %in% c(names(left), names(right))) {
+    stop("Column '", code_col, "' is reserved for the block codes of ",
+         "`block_id`; rename it.", call. = FALSE)
+  }
+  lv <- union(as.character(left[[block_id]]), as.character(right[[block_id]]))
+  left[[code_col]] <- match(as.character(left[[block_id]]), lv)
+  right[[code_col]] <- match(as.character(right[[block_id]]), lv)
+  list(left = left, right = right,
+       calipers = c(calipers, stats::setNames(0.5, code_col)))
 }
 
 #' Assemble a matching_result from a cardinality report

@@ -21,6 +21,7 @@ cardinality_match(
   sigma = NULL,
   max_distance = Inf,
   calipers = NULL,
+  block_id = NULL,
   left_id = NULL,
   right_id = NULL,
   time_limit = 30,
@@ -88,6 +89,10 @@ automatically (default: FALSE).}
 \item{calipers}{Named vector of caliper widths, each on a column of both
 data frames: a matching variable or another one, such as a propensity
 score.}
+
+\item{block_id}{Name of a grouping column in both data frames, such as a
+site or a stratum. Pairs form only between units of the same group; the
+restriction enters every engine as a forbidden pair, like a caliper.}
 
 \item{left_id, right_id}{Name of the id column on each side. When absent, ids
 come from an \code{id} column, from row names, or are synthesized.}

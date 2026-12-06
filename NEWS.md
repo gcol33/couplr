@@ -1,3 +1,13 @@
+# couplr 2.0.3
+
+## Cardinality matching
+
+* `cardinality_match()` takes `block_id`, the name of a grouping column in
+  both data frames: pairs form only between units of the same group. The
+  restriction enters the flow, branch-and-bound and heuristic engines, dense
+  and implicit, as a caliper of width 1/2 on integer group codes, so the
+  certificate's Hall rows account for it as for any caliper.
+
 # couplr 2.0.2
 
 ## Plots

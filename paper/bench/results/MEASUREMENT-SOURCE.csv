@@ -1,6 +1,6 @@
 file,run_md5,delivered_md5,run_source
-couplr_2.0.1.tar.gz,b3c8e29b55695d6b8db60451fc433ac2,34be679a4940304f9a53e92aa8b80ee1,source-r13
-couplr/NEWS.md,97781e97b2d6a42412a2d8785b683f3f,62945a800b8d0b4f618cbe44df92b5a0,source-r13
+couplr_2.0.1.tar.gz,b3c8e29b55695d6b8db60451fc433ac2,7481c1d572222f0561e844ffcb98f0fa,source-r13
+couplr/NEWS.md,97781e97b2d6a42412a2d8785b683f3f,a6318d76d56808798f6eb0439aa61edb,source-r13
 couplr/R/RcppExports.R,2d7ad56ccf2a8bd70450c7bc572bc4dc,bd42fa2bdf17c0d33fb4a7d134a203c4,source-r13
 couplr/R/couplr-package.R,83dec047519bcab345a6cdaf5c4daf3f,d90b9b3ab21bec3f435603805c5a13c7,source-r13
 couplr/R/flow_model.R,cb9df771144d3fe9e1c6b049e339a10d,fbb3ec904a14c94407517dd7fdbcb3c4,source-r13
@@ -37,8 +37,8 @@ couplr/tests/testthat/test-cardinality-blocks.R,,ae80c32656125c9758de3e118630ef4
 couplr/tests/testthat/test-cardinality-exact.R,c1e80a32ddbe0403437b5dde968c779b,00b0d43541839db71648ade02763b5f3,source-r13
 couplr/tests/testthat/test-cardinality-moments.R,926598cd9ef5102940a402901665b778,4b1f04e9d688b05d2c70942b7241212f,source-r13
 couplr/tests/testthat/test-cardinality-original-costs.R,,67e4c4b11b93a47007c6f4e5365b7273,source-r13
-couplr_2.0.1.tar.gz,732e3c79d646cd8f4d430c0a246029ae,34be679a4940304f9a53e92aa8b80ee1,source-r15
-couplr/NEWS.md,2ccb6cd601a04fa128c2a811dca52b27,62945a800b8d0b4f618cbe44df92b5a0,source-r15
+couplr_2.0.1.tar.gz,732e3c79d646cd8f4d430c0a246029ae,7481c1d572222f0561e844ffcb98f0fa,source-r15
+couplr/NEWS.md,2ccb6cd601a04fa128c2a811dca52b27,a6318d76d56808798f6eb0439aa61edb,source-r15
 couplr/R/RcppExports.R,2d7ad56ccf2a8bd70450c7bc572bc4dc,bd42fa2bdf17c0d33fb4a7d134a203c4,source-r15
 couplr/R/couplr-package.R,83dec047519bcab345a6cdaf5c4daf3f,d90b9b3ab21bec3f435603805c5a13c7,source-r15
 couplr/R/flow_model.R,cb9df771144d3fe9e1c6b049e339a10d,fbb3ec904a14c94407517dd7fdbcb3c4,source-r15

@@ -1,5 +1,5 @@
 file,run_md5,delivered_md5,run_source
-couplr_2.0.1.tar.gz,b3c8e29b55695d6b8db60451fc433ac2,d252be751e8517a9bd04f915d4887919,source-r13
+couplr_2.0.1.tar.gz,b3c8e29b55695d6b8db60451fc433ac2,6c9e26101cdd40a01af0aed65f2637e3,source-r13
 couplr/NAMESPACE,fbe7f97e63f4ebc67454a215f9c95040,12ece3f0ae7ef107636021d8025b2fa7,source-r13
 couplr/NEWS.md,97781e97b2d6a42412a2d8785b683f3f,1823d10d65a7c18ba6365d9972b168e8,source-r13
 couplr/R/RcppExports.R,2d7ad56ccf2a8bd70450c7bc572bc4dc,bd42fa2bdf17c0d33fb4a7d134a203c4,source-r13
@@ -12,7 +12,7 @@ couplr/R/matching_balance_flow.R,337139950eda769aa0a0612804ced51c,42d048d5bea1e4
 couplr/R/matching_cardinality.R,fc12c3ca5879e65835c18b1ca64611f5,868d20cec650fddc106e51f00b422995,source-r13
 couplr/R/matching_cardinality_exact.R,ce8fd292c316b88a5a4eb6ca326c6246,bcbafc55c39e500e6864c5f37c1d53d9,source-r13
 couplr/R/matching_cardinality_select.R,91b7ad1b4995235035447294d18f167e,606f5a050617b7976b34f71b08ccc488,source-r13
-couplr/R/matching_core.R,53ed455ab9105412ab12c519c4115651,e75e1c5a835e82a350ae3af4c82d4f23,source-r13
+couplr/R/matching_core.R,53ed455ab9105412ab12c519c4115651,af4fd0ef227d71ef0aa119f9a4ea8a05,source-r13
 couplr/R/matching_diagnostics.R,7001740ef9df67e41648c8dc52bdef4a,66cbc6ca5235c9cc561e55cdb276b0d8,source-r13
 couplr/R/matching_full.R,cea2f8e2165a70ec471802e6f23ee586,4d21d2bbc9d00fe3eed4d0292277b840,source-r13
 couplr/R/matching_messages.R,06d5b3425662ef422757ea153f130321,c686cbfde1f4488496c051e0e3b804e6,source-r13
@@ -57,8 +57,8 @@ couplr/tests/testthat/test-cardinality-moments.R,926598cd9ef5102940a402901665b77
 couplr/tests/testthat/test-cardinality-original-costs.R,,67e4c4b11b93a47007c6f4e5365b7273,source-r13
 couplr/tests/testthat/test-certificate-magnitude.R,,9f008281322665c30c093cb7d7b528c0,source-r13
 couplr/tests/testthat/test-matching-core-extended.R,ff044ca3cd8cb8fe55133003a6b62a1a,eef525c93b51b99592ec725d1009986b,source-r13
-couplr/tests/testthat/test-partial-certificate.R,c2189eab710c308036c8636faf2c1988,c36e96ee2d755b7b2e872eaebc7ed113,source-r13
-couplr_2.0.1.tar.gz,732e3c79d646cd8f4d430c0a246029ae,d252be751e8517a9bd04f915d4887919,source-r15
+couplr/tests/testthat/test-partial-certificate.R,c2189eab710c308036c8636faf2c1988,97b4d9f26717c65bbeaf45b6dc1ed29d,source-r13
+couplr_2.0.1.tar.gz,732e3c79d646cd8f4d430c0a246029ae,6c9e26101cdd40a01af0aed65f2637e3,source-r15
 couplr/NAMESPACE,fbe7f97e63f4ebc67454a215f9c95040,12ece3f0ae7ef107636021d8025b2fa7,source-r15
 couplr/NEWS.md,2ccb6cd601a04fa128c2a811dca52b27,1823d10d65a7c18ba6365d9972b168e8,source-r15
 couplr/R/RcppExports.R,2d7ad56ccf2a8bd70450c7bc572bc4dc,bd42fa2bdf17c0d33fb4a7d134a203c4,source-r15
@@ -71,7 +71,7 @@ couplr/R/matching_balance_flow.R,337139950eda769aa0a0612804ced51c,42d048d5bea1e4
 couplr/R/matching_cardinality.R,a7a9c7fde993d52b7b9cce729fed165c,868d20cec650fddc106e51f00b422995,source-r15
 couplr/R/matching_cardinality_exact.R,ce8fd292c316b88a5a4eb6ca326c6246,bcbafc55c39e500e6864c5f37c1d53d9,source-r15
 couplr/R/matching_cardinality_select.R,355d8b999914cdebd55d0fb0e3544b3b,606f5a050617b7976b34f71b08ccc488,source-r15
-couplr/R/matching_core.R,53ed455ab9105412ab12c519c4115651,e75e1c5a835e82a350ae3af4c82d4f23,source-r15
+couplr/R/matching_core.R,53ed455ab9105412ab12c519c4115651,af4fd0ef227d71ef0aa119f9a4ea8a05,source-r15
 couplr/R/matching_diagnostics.R,7001740ef9df67e41648c8dc52bdef4a,66cbc6ca5235c9cc561e55cdb276b0d8,source-r15
 couplr/R/matching_full.R,cea2f8e2165a70ec471802e6f23ee586,4d21d2bbc9d00fe3eed4d0292277b840,source-r15
 couplr/R/matching_messages.R,06d5b3425662ef422757ea153f130321,c686cbfde1f4488496c051e0e3b804e6,source-r15
@@ -114,4 +114,4 @@ couplr/tests/testthat/test-cardinality-exact.R,c1e80a32ddbe0403437b5dde968c779b,
 couplr/tests/testthat/test-cardinality-original-costs.R,,67e4c4b11b93a47007c6f4e5365b7273,source-r15
 couplr/tests/testthat/test-certificate-magnitude.R,,9f008281322665c30c093cb7d7b528c0,source-r15
 couplr/tests/testthat/test-matching-core-extended.R,ff044ca3cd8cb8fe55133003a6b62a1a,eef525c93b51b99592ec725d1009986b,source-r15
-couplr/tests/testthat/test-partial-certificate.R,c2189eab710c308036c8636faf2c1988,c36e96ee2d755b7b2e872eaebc7ed113,source-r15
+couplr/tests/testthat/test-partial-certificate.R,c2189eab710c308036c8636faf2c1988,97b4d9f26717c65bbeaf45b6dc1ed29d,source-r15

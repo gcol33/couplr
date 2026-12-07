@@ -72,3 +72,16 @@ and automatic scaling selection. The returned data frames retain their
 input values; \code{\link[=match_couples]{match_couples()}} applies the selected scaling when building
 distances.
 }
+\examples{
+set.seed(2)
+left <- data.frame(age = rnorm(10, 40, 8), income = rnorm(10, 5e4, 1e4),
+                   region = 1)
+right <- data.frame(age = rnorm(15, 45, 8), income = rnorm(15, 5e4, 1e4),
+                    region = 1)
+prep <- preprocess_matching_vars(left, right,
+                                 vars = c("age", "income", "region"),
+                                 verbose = FALSE)
+prep$vars
+summary(prep)
+
+}

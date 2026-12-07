@@ -299,11 +299,9 @@
   in_left <- seq_len(ctx$index$n_left) %in% sel$left
   in_right <- seq_len(ctx$index$n_right) %in% sel$right
   if (is.null(ctx$session)) {
-    lap_select_lift_dense(ctx$cost, ctx$index$cost_shift, in_left, in_right,
-                          duals$u, duals$v)
+    lap_select_lift_dense(ctx$cost, in_left, in_right, duals$u, duals$v)
   } else {
-    lap_pricing_lift(ctx$session, ctx$index$cost_shift, in_left, in_right,
-                     duals$u, duals$v)
+    lap_pricing_lift(ctx$session, in_left, in_right, duals$u, duals$v)
   }
 }
 
@@ -364,7 +362,7 @@
     cell <- which(.is_valid_cost(ctx$cost), arr.ind = TRUE)
     left <- as.integer(cell[, 1L])
     right <- as.integer(cell[, 2L])
-    cost <- as.numeric(ctx$cost[cell]) - index$cost_shift
+    cost <- as.numeric(ctx$cost[cell])
   } else {
     built <- .cardinality_current_index(ctx$index)
     left <- built$pair_left
@@ -440,11 +438,11 @@
       break
     }
     priced <- lap_pricing_price_exact(ctx$session, step$pair_u, step$pair_v,
-                                      index$cost_shift, index$gen$keep_per_row)
+                                      index$gen$keep_per_row)
     if (!length(priced$i)) {
       break
     }
-    added <- lap_pricing_cost(ctx$session, priced$i, priced$j) - index$cost_shift
+    added <- lap_pricing_cost(ctx$session, priced$i, priced$j)
     net$left <- c(net$left, as.integer(priced$i))
     net$right <- c(net$right, as.integer(priced$j))
     net$tail <- c(net$tail, net$node_left[priced$i])
@@ -477,6 +475,10 @@
              rep(Inf, cols$n - cols$n_left - cols$n_right))
   upper[cols$s[ctx$dead_left]] <- 0
   upper[cols$t[ctx$dead_right]] <- 0
+  # theta is a total distance over at most min(n_left, n_right) pairs, so it
+  # cannot fall below that many copies of the smallest negative distance.
+  floor_theta <- min(0, ctx$index$d_min) * min(ctx$index$n_left, ctx$index$n_right)
+  lower[[cols$theta]] <- floor_theta * (1 + 4 * .Machine$double.eps)
   integer <- c(rep(TRUE, cols$n_left + cols$n_right),
                rep(FALSE, cols$n - cols$n_left - cols$n_right))
   remaining_nodes <- ctx$node_limit - ctx$n_nodes
@@ -682,8 +684,7 @@
       at <- .select_row_value(cut, x)
       if (at <= -1e-9 * max(1, abs(x[[cols$theta]]))) list(cut) else NULL
     }
-    shift <- k_star * index$cost_shift
-    t3 <- .select_tier(ctx, "distance", function(v) v + shift, c3,
+    t3 <- .select_tier(ctx, "distance", function(v) v, c3,
                        if (is.null(first_cut)) list() else list(first_cut),
                        oracle3, start, FALSE, separator = separator3)
     best <- .select_selection(t3$x, cols)
@@ -716,10 +717,12 @@
     identical(solution$status, "optimal") && best_possible <= n_pairs
   objective <- solution$objective
   # A lower bound on the network objective: the objective itself when the
-  # search settled, and otherwise the cardinality term alone, since every tier
-  # below it is non-negative.
+  # search settled, and otherwise the cardinality term, since the imbalance
+  # tiers are non-negative and the distance tier is at least as many copies of
+  # the smallest negative distance as there can be pairs.
   bound <- if (certified) objective else
-    index$tiers$penalty * (index$total_budget - best_possible)
+    index$tiers$penalty * (index$total_budget - best_possible) +
+      min(0, index$d_min) * min(index$n_left, index$n_right)
   structure(list(index = index,
                  solution = solution,
                  objective = objective,

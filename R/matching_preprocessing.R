@@ -385,6 +385,18 @@ auto_encode_categorical <- function(left, right, var) {
 #'   variables, group sizes, scaling choice, exclusions, warnings, and the
 #'   detailed variable-health report.
 #'
+#' @examples
+#' set.seed(2)
+#' left <- data.frame(age = rnorm(10, 40, 8), income = rnorm(10, 5e4, 1e4),
+#'                    region = 1)
+#' right <- data.frame(age = rnorm(15, 45, 8), income = rnorm(15, 5e4, 1e4),
+#'                     region = 1)
+#' prep <- preprocess_matching_vars(left, right,
+#'                                  vars = c("age", "income", "region"),
+#'                                  verbose = FALSE)
+#' prep$vars
+#' summary(prep)
+#'
 #' @export
 preprocess_matching_vars <- function(left, right, vars,
                                       auto_scale = TRUE,

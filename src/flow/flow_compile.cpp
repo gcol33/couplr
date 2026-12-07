@@ -285,8 +285,10 @@ CompiledDesign compile_k_cardinality(const CostOracle&                      cost
 // disjoint stars covering every unit, so the arcs it uses are an edge cover of
 // the admissible pairs: every unit meets at least one chosen arc. Conversely an
 // inclusion-minimal edge cover has no path of three arcs, so each of its
-// components is a star, and with non-negative distances a cheapest cover is
-// minimal. Minimising the total distance over edge covers is therefore exactly
+// components is a star, and with non-negative distances dropping an arc whose
+// two ends are both met by other arcs never raises the cost, so some cheapest
+// cover is minimal and the reader reaches one from any cheapest cover.
+// Minimising the total distance over edge covers is therefore exactly
 // minimising it over full matchings.
 //
 // As a flow that is a lower bound of one on both sides, a unit capacity on each

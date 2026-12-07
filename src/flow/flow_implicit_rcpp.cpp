@@ -387,15 +387,13 @@ Rcpp::List pricing_session_seed_impl(SEXP session, double width) {
 // The omitted pairs whose reduced cost is exactly negative, at most
 // keep_per_row per row, added to the candidate set and returned. `u` and `v`
 // hold the pair potentials as expansions, one row per unit, and a pair's arc
-// costs its distance less `offset`, rounded, as the network holds it; see
-// ExactPrices in flow_implicit.h. None returned means every omitted pair prices
-// at or above zero, exactly.
+// costs its distance, as the network holds it; see ExactPrices in
+// flow_implicit.h. None returned means every omitted pair prices at or above
+// zero, exactly.
 Rcpp::List pricing_session_price_exact_impl(SEXP session, Rcpp::NumericMatrix u,
-                                            Rcpp::NumericMatrix v, double offset,
-                                            double keep_per_row) {
+                                            Rcpp::NumericMatrix v, double keep_per_row) {
     try {
         const int keep = static_cast<int>(implicit_knob_from_r(keep_per_row, "keep_per_row"));
-        if (!std::isfinite(offset)) Rcpp::stop("pricing session: the offset is not finite");
         return std::visit([&](auto& s) {
             if (u.nrow() != s->src.nrow || v.nrow() != s->src.ncol) {
                 Rcpp::stop("pricing session: %d row potentials and %d column potentials "
@@ -404,7 +402,7 @@ Rcpp::List pricing_session_price_exact_impl(SEXP session, Rcpp::NumericMatrix u,
                            static_cast<int>(s->src.ncol));
             }
             lap::implicit_detail::ExactPrices prices;
-            prices.set(expansions_from_r(u, false), expansions_from_r(v, false), offset);
+            prices.set(expansions_from_r(u, false), expansions_from_r(v, false));
             const lap::BlockPricing priced = prices.price(s->src, s->search, s->cand, keep);
             Rcpp::List out = pairs_to_r(s->cand.add_pairs(lap::violator_pairs(priced.violators)));
             out.push_back(static_cast<double>(priced.n_violators), "n_violators");
@@ -496,8 +494,7 @@ Rcpp::List implicit_lazy_impl(Rcpp::NumericMatrix left_mat, Rcpp::NumericMatrix 
 
 // The distance cut of a pinned solve lifted on the units outside the
 // selection, over the session's cost source (see select_lift.h).
-Rcpp::List pricing_session_lift_impl(SEXP session, double shift,
-                                     Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
+Rcpp::List pricing_session_lift_impl(SEXP session, Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
                                      Rcpp::NumericMatrix u, Rcpp::NumericMatrix v) {
     std::vector<lap::exact::Expansion> U = expansions_from_r(u, false);
     std::vector<lap::exact::Expansion> V = expansions_from_r(v, false);
@@ -510,7 +507,7 @@ Rcpp::List pricing_session_lift_impl(SEXP session, double shift,
             static_cast<int64_t>(ir.size()) != s->src.ncol) {
             Rcpp::stop("select lift: the potentials do not fit the session");
         }
-        lap::select::lift_outside(s->src, shift, il, ir, U, V);
+        lap::select::lift_outside(s->src, il, ir, U, V);
     }, session_from(session).held);
     return Rcpp::List::create(Rcpp::Named("u") = expansions_to_r(U),
                               Rcpp::Named("v") = expansions_to_r(V));

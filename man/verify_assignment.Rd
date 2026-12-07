@@ -20,7 +20,10 @@ verify_assignment(
 \method{summary}{assignment_certificate}(object, ...)
 }
 \arguments{
-\item{x}{An \code{assignment_certificate} object.}
+\item{x}{A \code{lap_solve_result} (from \code{\link[=assignment]{assignment()}}), an
+\code{assignment_duals_result} (from \code{\link[=assignment_duals]{assignment_duals()}}), or an integer vector
+of assigned columns per row with \code{0} for unmatched. For \code{print()}, the
+\code{assignment_certificate} \code{verify_assignment()} returns.}
 
 \item{cost}{Numeric cost matrix the assignment was computed on, or a lazy
 cost specification from \code{\link[=compute_distances]{compute_distances()}}. Required unless \code{x} already

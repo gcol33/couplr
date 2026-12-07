@@ -350,6 +350,14 @@ check_cost_distribution <- function(cost_matrix, threshold_zero = 1e-10, warn = 
 #' @return A `distance_diagnostics` list with the cost distribution,
 #'   variable issues, problem variables, suggestions, and quality assessment.
 #'   `summary()` returns these findings as `summary.distance_diagnostics`.
+#' @examples
+#' set.seed(1)
+#' left <- data.frame(id = 1:8, age = rnorm(8, 40, 8), score = rnorm(8))
+#' right <- data.frame(id = 9:20, age = rnorm(12, 45, 8), score = rnorm(12))
+#' cost <- as.matrix(compute_distances(left, right, vars = c("age", "score")))
+#' diag <- diagnose_distance_matrix(cost, left, right,
+#'                                  vars = c("age", "score"), warn = FALSE)
+#' summary(diag)
 #' @export
 diagnose_distance_matrix <- function(cost_matrix, left = NULL, right = NULL,
                                      vars = NULL, warn = TRUE) {

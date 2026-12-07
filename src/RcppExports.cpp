@@ -763,17 +763,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // lap_pricing_price_exact
-Rcpp::List lap_pricing_price_exact(SEXP session, Rcpp::NumericMatrix u, Rcpp::NumericMatrix v, double offset, double keep_per_row);
-RcppExport SEXP _couplr_lap_pricing_price_exact(SEXP sessionSEXP, SEXP uSEXP, SEXP vSEXP, SEXP offsetSEXP, SEXP keep_per_rowSEXP) {
+Rcpp::List lap_pricing_price_exact(SEXP session, Rcpp::NumericMatrix u, Rcpp::NumericMatrix v, double keep_per_row);
+RcppExport SEXP _couplr_lap_pricing_price_exact(SEXP sessionSEXP, SEXP uSEXP, SEXP vSEXP, SEXP keep_per_rowSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< SEXP >::type session(sessionSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type u(uSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type v(vSEXP);
-    Rcpp::traits::input_parameter< double >::type offset(offsetSEXP);
     Rcpp::traits::input_parameter< double >::type keep_per_row(keep_per_rowSEXP);
-    rcpp_result_gen = Rcpp::wrap(lap_pricing_price_exact(session, u, v, offset, keep_per_row));
+    rcpp_result_gen = Rcpp::wrap(lap_pricing_price_exact(session, u, v, keep_per_row));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -877,34 +876,32 @@ BEGIN_RCPP
 END_RCPP
 }
 // lap_select_lift_dense
-Rcpp::List lap_select_lift_dense(Rcpp::NumericMatrix cost, double shift, Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right, Rcpp::NumericMatrix u, Rcpp::NumericMatrix v);
-RcppExport SEXP _couplr_lap_select_lift_dense(SEXP costSEXP, SEXP shiftSEXP, SEXP in_leftSEXP, SEXP in_rightSEXP, SEXP uSEXP, SEXP vSEXP) {
+Rcpp::List lap_select_lift_dense(Rcpp::NumericMatrix cost, Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right, Rcpp::NumericMatrix u, Rcpp::NumericMatrix v);
+RcppExport SEXP _couplr_lap_select_lift_dense(SEXP costSEXP, SEXP in_leftSEXP, SEXP in_rightSEXP, SEXP uSEXP, SEXP vSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type cost(costSEXP);
-    Rcpp::traits::input_parameter< double >::type shift(shiftSEXP);
     Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type in_left(in_leftSEXP);
     Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type in_right(in_rightSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type u(uSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type v(vSEXP);
-    rcpp_result_gen = Rcpp::wrap(lap_select_lift_dense(cost, shift, in_left, in_right, u, v));
+    rcpp_result_gen = Rcpp::wrap(lap_select_lift_dense(cost, in_left, in_right, u, v));
     return rcpp_result_gen;
 END_RCPP
 }
 // lap_pricing_lift
-Rcpp::List lap_pricing_lift(SEXP session, double shift, Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right, Rcpp::NumericMatrix u, Rcpp::NumericMatrix v);
-RcppExport SEXP _couplr_lap_pricing_lift(SEXP sessionSEXP, SEXP shiftSEXP, SEXP in_leftSEXP, SEXP in_rightSEXP, SEXP uSEXP, SEXP vSEXP) {
+Rcpp::List lap_pricing_lift(SEXP session, Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right, Rcpp::NumericMatrix u, Rcpp::NumericMatrix v);
+RcppExport SEXP _couplr_lap_pricing_lift(SEXP sessionSEXP, SEXP in_leftSEXP, SEXP in_rightSEXP, SEXP uSEXP, SEXP vSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< SEXP >::type session(sessionSEXP);
-    Rcpp::traits::input_parameter< double >::type shift(shiftSEXP);
     Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type in_left(in_leftSEXP);
     Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type in_right(in_rightSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type u(uSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type v(vSEXP);
-    rcpp_result_gen = Rcpp::wrap(lap_pricing_lift(session, shift, in_left, in_right, u, v));
+    rcpp_result_gen = Rcpp::wrap(lap_pricing_lift(session, in_left, in_right, u, v));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1421,15 +1418,15 @@ static const R_CallMethodDef CallEntries[] = {
     {"_couplr_lap_flow_compile_full_match", (DL_FUNC) &_couplr_lap_flow_compile_full_match, 3},
     {"_couplr_lap_pricing_session", (DL_FUNC) &_couplr_lap_pricing_session, 6},
     {"_couplr_lap_pricing_seed", (DL_FUNC) &_couplr_lap_pricing_seed, 2},
-    {"_couplr_lap_pricing_price_exact", (DL_FUNC) &_couplr_lap_pricing_price_exact, 5},
+    {"_couplr_lap_pricing_price_exact", (DL_FUNC) &_couplr_lap_pricing_price_exact, 4},
     {"_couplr_lap_flow_exact_read", (DL_FUNC) &_couplr_lap_flow_exact_read, 14},
     {"_couplr_lap_exact_dot", (DL_FUNC) &_couplr_lap_exact_dot, 2},
     {"_couplr_lap_exact_compare", (DL_FUNC) &_couplr_lap_exact_compare, 2},
     {"_couplr_lap_exact_round", (DL_FUNC) &_couplr_lap_exact_round, 2},
     {"_couplr_lap_exact_moment_rows", (DL_FUNC) &_couplr_lap_exact_moment_rows, 5},
     {"_couplr_lap_select_solve", (DL_FUNC) &_couplr_lap_select_solve, 14},
-    {"_couplr_lap_select_lift_dense", (DL_FUNC) &_couplr_lap_select_lift_dense, 6},
-    {"_couplr_lap_pricing_lift", (DL_FUNC) &_couplr_lap_pricing_lift, 6},
+    {"_couplr_lap_select_lift_dense", (DL_FUNC) &_couplr_lap_select_lift_dense, 5},
+    {"_couplr_lap_pricing_lift", (DL_FUNC) &_couplr_lap_pricing_lift, 5},
     {"_couplr_lap_pricing_cost", (DL_FUNC) &_couplr_lap_pricing_cost, 3},
     {"_couplr_lap_pricing_range", (DL_FUNC) &_couplr_lap_pricing_range, 1},
     {"_couplr_lap_pricing_evaluated", (DL_FUNC) &_couplr_lap_pricing_evaluated, 1},

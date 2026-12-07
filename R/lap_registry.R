@@ -119,8 +119,8 @@
 #' when `maximize = TRUE`) and returns either an integer vector giving the
 #' column assigned to each row, 0 for an unmatched row, or a list with that
 #' vector as `match` and optionally `total_cost`, `status` and the dual
-#' potentials `u` (rows) and `v` (columns). [assignment()] transposes wider
-#' problems before calling it, computes the status and, for a solver
+#' potentials `u` (rows) and `v` (columns). [assignment()] transposes a
+#' problem with more rows than columns before calling it, computes the status and, for a solver
 #' registered here, attaches a certificate by default: [verify_assignment()]
 #' checks the returned potentials when `potentials = TRUE` and otherwise
 #' computes optimal ones, so a registered solver's answer is proved optimal or
@@ -157,7 +157,8 @@
 #'   }
 #'   match
 #' }
-#' register_lap_solver("greedy_rows", greedy, algorithm = "Row-wise greedy")
+#' register_lap_solver("greedy_rows", greedy, algorithm = "Row-wise greedy",
+#'                     overwrite = TRUE)
 #' cost <- matrix(c(1, 2, 3, 2, 4, 6, 3, 6, 10), 3)
 #' res <- assignment(cost, method = "greedy_rows")
 #' certificate(res)

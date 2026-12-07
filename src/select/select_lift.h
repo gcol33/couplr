@@ -53,7 +53,7 @@ inline double difference_down(double a, const exact::Approximation& v) {
 }
 
 template <class Source>
-void lift_outside(const Source& src, double shift, const std::vector<uint8_t>& in_left,
+void lift_outside(const Source& src, const std::vector<uint8_t>& in_left,
                   const std::vector<uint8_t>& in_right, std::vector<exact::Expansion>& U,
                   std::vector<exact::Expansion>& V) {
     const int64_t nl = src.nrow;
@@ -68,8 +68,7 @@ void lift_outside(const Source& src, double shift, const std::vector<uint8_t>& i
         for (int64_t j = 0; j < nr; ++j) {
             double c = 0.0;
             if (!cost_if_allowed(src, i, j, c)) continue;
-            const double base = c - shift;
-            best = std::min(best, difference_down(base, va[static_cast<std::size_t>(j)]));
+            best = std::min(best, difference_down(c, va[static_cast<std::size_t>(j)]));
         }
         if (best < inf) U[static_cast<std::size_t>(i)] = best == 0.0 ? exact::Expansion() : exact::Expansion{best};
     }
@@ -82,8 +81,7 @@ void lift_outside(const Source& src, double shift, const std::vector<uint8_t>& i
         for (int64_t i = 0; i < nl; ++i) {
             double c = 0.0;
             if (!cost_if_allowed(src, i, j, c)) continue;
-            const double base = c - shift;
-            best = std::min(best, difference_down(base, ua[static_cast<std::size_t>(i)]));
+            best = std::min(best, difference_down(c, ua[static_cast<std::size_t>(i)]));
         }
         if (best < inf) V[static_cast<std::size_t>(j)] = best == 0.0 ? exact::Expansion() : exact::Expansion{best};
     }

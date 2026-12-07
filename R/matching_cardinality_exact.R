@@ -119,14 +119,14 @@
   if (is.null(index$gen)) index else index$gen$built$index
 }
 
-# A solve's node potentials read in distance terms. A pair arc costs d - shift
-# and reduces by pi(left_i) - pi(right_j), which is d - u_i - v_j for the u and
-# v returned here: the reduced cost of a pair is its distance less the two.
+# A solve's node potentials read in distance terms. A pair arc costs d and
+# reduces by pi(left_i) - pi(right_j), which is d - u_i - v_j for the u and v
+# returned here: the reduced cost of a pair is its distance less the two.
 .cardinality_pair_duals <- function(index, potential) {
   layout <- index$layout
   pi_left <- potential[layout$node_left(seq_len(index$n_left))]
   pi_right <- potential[layout$node_right(seq_len(index$n_right))]
-  list(u = index$cost_shift - pi_left,
+  list(u = -pi_left,
        v = pi_right)
 }
 
@@ -283,7 +283,7 @@
       break
     }
     priced <- lap_pricing_price_exact(gen$session, step$pair_u, step$pair_v,
-                                      index$cost_shift, gen$keep_per_row)
+                                      gen$keep_per_row)
     if (!length(priced$i)) {
       break
     }
@@ -469,8 +469,7 @@
     left = as.integer(read$left),
     right = as.integer(read$right),
     distance = index$pair_cost[match(read$left + (read$right - 1L) *
-                                       index$n_left, index$pair_key)] +
-      index$cost_shift)
+                                       index$n_left, index$pair_key)])
 
   structure(list(n_matched = as.integer(n_pairs),
                  n_left_matched = length(unique(read$left)),
@@ -488,10 +487,8 @@
                  balance = balance,
                  tiers = tiers,
                  precision_headroom = headroom,
-                 shift = index$cost_shift,
                  status = run$status,
-                 total_distance = read$total_distance + n_pairs *
-                   index$cost_shift,
+                 total_distance = read$total_distance,
                  pairs = pairs,
                  potentials = if (isTRUE(run$solution$certified))
                    run$solution$pair_duals else NULL),

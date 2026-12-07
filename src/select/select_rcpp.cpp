@@ -235,7 +235,7 @@ Rcpp::List select_solve_impl(Rcpp::NumericVector c, Rcpp::NumericVector lower,
 // selection (select_lift.h), over a dense cost matrix whose non-finite cells
 // are forbidden. `u` and `v` cross as expansion matrices, as they came from
 // the solve; `in_left` and `in_right` mark the selection.
-Rcpp::List select_lift_dense_impl(Rcpp::NumericMatrix cost, double shift,
+Rcpp::List select_lift_dense_impl(Rcpp::NumericMatrix cost,
                                   Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
                                   Rcpp::NumericMatrix u, Rcpp::NumericMatrix v) {
     lap::CostMatrix cm = rcpp_to_cost_matrix(cost);
@@ -248,7 +248,7 @@ Rcpp::List select_lift_dense_impl(Rcpp::NumericMatrix cost, double shift,
         static_cast<int64_t>(il.size()) != cm.nrow || static_cast<int64_t>(ir.size()) != cm.ncol) {
         Rcpp::stop("select lift: the potentials do not fit the cost matrix");
     }
-    lap::select::lift_outside(cm, shift, il, ir, U, V);
+    lap::select::lift_outside(cm, il, ir, U, V);
     return Rcpp::List::create(Rcpp::Named("u") = expansions_to_r(U),
                               Rcpp::Named("v") = expansions_to_r(V));
 }

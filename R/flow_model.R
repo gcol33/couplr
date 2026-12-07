@@ -336,7 +336,8 @@ print.couplr_flow_problem <- function(x, ...) {
 #' so a flow from one solver can be certified against potentials from another.
 #'
 #' @param x A `flow_solve_result`, or a numeric vector giving the flow on each
-#'   arc in the order the arcs are listed.
+#'   arc in the order the arcs are listed. For `print()`, the
+#'   `flow_certificate` `verify_flow()` returns.
 #' @param problem The flow problem the flow belongs to: a `couplr_flow_problem`
 #'   or a list with elements `n_nodes`, `supply` and `arcs`, where `arcs` is a
 #'   data frame with columns `tail`, `head`, `lower`, `upper` and `cost` and
@@ -463,17 +464,13 @@ verify_flow <- function(x, problem = NULL, potential = NULL, tol = 1e-9,
   .new_flow_certificate(report, tol)
 }
 
-#' @param x A `flow_certificate` object.
 #' @param ... Ignored.
 #' @return Invisibly returns `x`.
 #' @export
 #' @method print flow_certificate
 #' @rdname verify_flow
 print.flow_certificate <- function(x, ...) {
-  verdict <- if (isTRUE(x$certified_optimal)) "optimal" else "not certified"
-  arith <- if (identical(x$arithmetic, "exact")) "exact arithmetic" else
-    sprintf("tolerance %.0e", x$tolerance)
-  cat(sprintf("Flow certificate: %s (%s)\n", verdict, arith))
+  cat("Flow certificate:", .certificate_verdict(x), "\n")
   cat(sprintf("  cost %.10g, lower bound %.10g, duality gap %s\n",
               x$primal_objective, x$dual_objective,
               format(x$duality_gap, digits = 4)))

@@ -106,8 +106,7 @@ SEXP pricing_session_new_impl(Rcpp::NumericMatrix left_mat, Rcpp::NumericMatrix 
                               double max_distance, Rcpp::List calipers);
 Rcpp::List pricing_session_seed_impl(SEXP session, double width);
 Rcpp::List pricing_session_price_exact_impl(SEXP session, Rcpp::NumericMatrix u,
-                                            Rcpp::NumericMatrix v, double offset,
-                                            double keep_per_row);
+                                            Rcpp::NumericMatrix v, double keep_per_row);
 Rcpp::List flow_exact_read_impl(int n_nodes, Rcpp::NumericVector supply,
                                 Rcpp::IntegerVector tail, Rcpp::IntegerVector head,
                                 Rcpp::NumericVector lower, Rcpp::NumericVector upper,
@@ -590,9 +589,8 @@ Rcpp::List lap_pricing_seed(SEXP session, double width) {
 
 // [[Rcpp::export]]
 Rcpp::List lap_pricing_price_exact(SEXP session, Rcpp::NumericMatrix u,
-                                   Rcpp::NumericMatrix v, double offset,
-                                   double keep_per_row) {
-  return pricing_session_price_exact_impl(session, u, v, offset, keep_per_row);
+                                   Rcpp::NumericMatrix v, double keep_per_row) {
+  return pricing_session_price_exact_impl(session, u, v, keep_per_row);
 }
 
 // [[Rcpp::export]]
@@ -655,25 +653,24 @@ Rcpp::List lap_select_solve(Rcpp::NumericVector c, Rcpp::NumericVector lower,
                            incumbent, oracle, node_limit, time_limit, should_stop, separator);
 }
 
-Rcpp::List select_lift_dense_impl(Rcpp::NumericMatrix cost, double shift,
+Rcpp::List select_lift_dense_impl(Rcpp::NumericMatrix cost,
                                   Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
                                   Rcpp::NumericMatrix u, Rcpp::NumericMatrix v);
-Rcpp::List pricing_session_lift_impl(SEXP session, double shift,
-                                     Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
+Rcpp::List pricing_session_lift_impl(SEXP session, Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
                                      Rcpp::NumericMatrix u, Rcpp::NumericMatrix v);
 
 // [[Rcpp::export]]
-Rcpp::List lap_select_lift_dense(Rcpp::NumericMatrix cost, double shift,
+Rcpp::List lap_select_lift_dense(Rcpp::NumericMatrix cost,
                                  Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
                                  Rcpp::NumericMatrix u, Rcpp::NumericMatrix v) {
-  return select_lift_dense_impl(cost, shift, in_left, in_right, u, v);
+  return select_lift_dense_impl(cost, in_left, in_right, u, v);
 }
 
 // [[Rcpp::export]]
-Rcpp::List lap_pricing_lift(SEXP session, double shift,
+Rcpp::List lap_pricing_lift(SEXP session,
                             Rcpp::LogicalVector in_left, Rcpp::LogicalVector in_right,
                             Rcpp::NumericMatrix u, Rcpp::NumericMatrix v) {
-  return pricing_session_lift_impl(session, shift, in_left, in_right, u, v);
+  return pricing_session_lift_impl(session, in_left, in_right, u, v);
 }
 
 // [[Rcpp::export]]

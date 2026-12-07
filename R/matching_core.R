@@ -193,6 +193,21 @@
   cert
 }
 
+# The verdict line of a certificate. In exact arithmetic it proves optimality
+# or reports that no proof was found; under a tolerance it says only that
+# every check held within that tolerance, which the bound on the excess cost
+# then sizes.
+.certificate_verdict <- function(x) {
+  if (identical(x$arithmetic, "exact")) {
+    if (isTRUE(x$certified_optimal)) "optimal (exact arithmetic)"
+    else "not certified (exact arithmetic)"
+  } else if (isTRUE(x$certified_optimal)) {
+    sprintf("conditions hold within tolerance %.0e", x$tolerance)
+  } else {
+    sprintf("not certified (tolerance %.0e)", x$tolerance)
+  }
+}
+
 # One sentence on the units a certificate covers, for print() and summary().
 .scope_text <- function(scope) {
   sprintf("%s of %s left and %s of %s right units, those with an admissible partner",

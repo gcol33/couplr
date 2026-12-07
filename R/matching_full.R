@@ -5,9 +5,10 @@
 # solves it there. The network is the one src/flow/flow_compile.h describes:
 # at min_controls == 1 both sides carry a lower bound of one and the pair arcs
 # unit capacity, so the arcs a solve places are an edge cover of the admissible
-# pairs; a cheapest cover is minimal and a minimal cover is a disjoint union of
-# stars, which is exactly a full matching. Above one, a group centred on a
-# single right unit cannot meet the bound, so every group is one-to-many: the
+# pairs; with non-negative distances some cheapest cover is minimal, and a
+# minimal cover is a disjoint union of stars, which is exactly a full
+# matching. Above one, a group centred on a single right unit cannot meet the
+# bound, so every group is one-to-many: the
 # auxiliary source feeds each centre through an arc bounded by [min_controls,
 # max_controls], every unit passes one unit of flow to the sink, and the centres
 # are the left units, so the bounds count right units whichever side is larger.
@@ -16,9 +17,9 @@
 # certificate available: both are properties of the flow, and the group
 # memberships alone cannot reconstruct either.
 
-# Full matching with both group shapes admissible. The solve returns an edge
-# cover, and a cheapest cover is minimal, but a zero-cost arc can survive in a
-# cover that is not: dropping any arc whose two ends are both met by another
+# Full matching with both group shapes admissible. The solve returns a
+# cheapest edge cover, which need not be minimal, since a zero-cost arc can
+# survive in it: dropping any arc whose two ends are both met by another
 # arc leaves every unit covered and costs nothing, and repeating it until none
 # is left makes every component a star. The stars are the groups.
 .full_match_groups_symmetric <- function(compiled, flow) {

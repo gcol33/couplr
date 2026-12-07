@@ -17,3 +17,15 @@ A tibble with formatted balance statistics
 \description{
 Formats balance diagnostics into a clean table for display or export.
 }
+\examples{
+set.seed(123)
+left <- data.frame(id = 1:10, age = rnorm(10, 45, 10),
+                   income = rnorm(10, 50000, 15000))
+right <- data.frame(id = 11:30, age = rnorm(20, 47, 10),
+                    income = rnorm(20, 52000, 15000))
+result <- match_couples(left, right, vars = c("age", "income"))
+balance <- balance_diagnostics(result, left, right,
+                               vars = c("age", "income"))
+balance_table(balance, digits = 2)
+
+}

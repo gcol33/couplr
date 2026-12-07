@@ -452,13 +452,13 @@
   budget <- .balance_budget(hier, code_left, code_right)
   total_budget <- budget$total
 
-  # A forbidden or infinite cell gets no arc at all. Distances are shifted so
-  # that the cheapest admissible pair costs nothing, which keeps every arc cost
-  # non-negative for a shortest-path search and leaves the ordering of matchings
-  # at equal cardinality untouched.
+  # A forbidden or infinite cell gets no arc at all. A pair arc carries its
+  # distance as given, so the exact reading of a solve decides optimality for
+  # the distances themselves; a subtracted constant would be rounded into every
+  # arc and could merge two distances that differ. The total distance of a
+  # matched set then lies within K * d_max of any other at any cardinality.
   any_admissible <- is.finite(pool$min)
-  shift <- if (any_admissible) pool$min else 0
-  d_max <- if (any_admissible) pool$max - shift else 0
+  d_max <- if (any_admissible) max(pool$max, 0) - min(pool$min, 0) else 0
 
   if (is.null(tiers)) {
     tiers <- .balance_tiers(n_levels, total_budget, min(n_left, n_right), d_max)
@@ -518,7 +518,7 @@
 
   pair_left <- as.integer(pool$left)
   pair_right <- as.integer(pool$right)
-  pair_cost <- as.numeric(pool$distance) - shift
+  pair_cost <- as.numeric(pool$distance)
   add_arcs("pair", layout$node_left(pair_left), layout$node_right(pair_right),
            0, bounds$pair, pair_cost)
 
@@ -599,7 +599,7 @@
     code_right = code_right,
     budget = budget,
     total_budget = total_budget,
-    cost_shift = shift,
+    d_min = if (any_admissible) pool$min else 0,
     d_max = d_max,
     pair_left = pair_left,
     pair_right = pair_right,
@@ -633,7 +633,7 @@
                           head = layout$node_right(right),
                           lower = 0,
                           upper = as.numeric(index$bounds$pair),
-                          cost = as.numeric(distance) - index$cost_shift)
+                          cost = as.numeric(distance))
   arcs <- rbind(problem$arcs, added)
 
   index$ranges$pair <- c(index$ranges$pair, seq.int(first, first + k - 1L))
@@ -855,7 +855,7 @@
   } else {
     cost <- as.matrix(cost)
     if (length(read$left)) {
-      .plain_sum(cost[cbind(read$left, read$right)] - index$cost_shift)
+      .plain_sum(cost[cbind(read$left, read$right)])
     } else {
       0
     }

@@ -1,3 +1,32 @@
+# couplr 2.0.4
+
+## Cardinality matching
+
+* The balance network of `cardinality_match()` carries every pair at its
+  distance as given. It used to subtract the smallest distance first, in
+  double precision, which could round two distances one ulp apart to the same
+  arc cost, so that a certified selection was optimal for the rounded costs
+  and not always for the distances themselves; the reported pair distances
+  were off in the last digits for the same reason. The fine-balance and the
+  moment searches both read the original distances now, and negative
+  distances are handled by the solver's starting potentials.
+
+## Certificates
+
+* The first line of a printed `assignment_certificate` or `flow_certificate`
+  separates a proof from a check within tolerance: "optimal (exact
+  arithmetic)" or "not certified (exact arithmetic)", and "conditions hold
+  within tolerance 1e-09" or "not certified (tolerance 1e-09)".
+
+## Documentation
+
+* `balance_table()`, `diagnose_distance_matrix()` and
+  `preprocess_matching_vars()` have examples. The `lap_solvers()` example
+  can be run more than once in a session, and its help says which
+  orientation `assignment()` transposes. The `x` argument of
+  `verify_assignment()` and `verify_flow()` is described for the verifier and
+  for `print()`.
+
 # couplr 2.0.3
 
 ## Cardinality matching

@@ -19,7 +19,9 @@ verify_flow(
 \method{summary}{flow_certificate}(object, ...)
 }
 \arguments{
-\item{x}{A \code{flow_certificate} object.}
+\item{x}{A \code{flow_solve_result}, or a numeric vector giving the flow on each
+arc in the order the arcs are listed. For \code{print()}, the
+\code{flow_certificate} \code{verify_flow()} returns.}
 
 \item{problem}{The flow problem the flow belongs to: a \code{couplr_flow_problem}
 or a list with elements \code{n_nodes}, \code{supply} and \code{arcs}, where \code{arcs} is a

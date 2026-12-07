@@ -10,9 +10,9 @@
 #'
 #' @section Main functions:
 #' \itemize{
-#'   \item{\code{\link{lap_solve}}}: Solve single assignment problems
-#'   \item{\code{\link{lap_solve_batch}}}: Solve multiple problems efficiently
-#'   \item{\code{\link{lap_solve_kbest}}}: Find k-best optimal solutions
+#'   \item \code{\link{lap_solve}}: Solve single assignment problems
+#'   \item \code{\link{lap_solve_batch}}: Solve multiple problems efficiently
+#'   \item \code{\link{lap_solve_kbest}}: Find k-best optimal solutions
 #' }
 #'
 #' @name couplr-package

@@ -109,7 +109,8 @@
 #'
 #' @param x A `lap_solve_result` (from [assignment()]), an
 #'   `assignment_duals_result` (from [assignment_duals()]), or an integer vector
-#'   of assigned columns per row with `0` for unmatched.
+#'   of assigned columns per row with `0` for unmatched. For `print()`, the
+#'   `assignment_certificate` `verify_assignment()` returns.
 #' @param cost Numeric cost matrix the assignment was computed on, or a lazy
 #'   cost specification from [compute_distances()]. Required unless `x` already
 #'   carries one.
@@ -479,17 +480,13 @@ verify_assignment <- function(x, cost = NULL, duals = NULL,
   report
 }
 
-#' @param x An `assignment_certificate` object.
 #' @param ... Ignored.
 #' @return Invisibly returns `x`.
 #' @export
 #' @method print assignment_certificate
 #' @rdname verify_assignment
 print.assignment_certificate <- function(x, ...) {
-  verdict <- if (isTRUE(x$certified_optimal)) "optimal" else "not certified"
-  arith <- if (identical(x$arithmetic, "exact")) "exact arithmetic" else
-    sprintf("tolerance %.0e", x$tolerance)
-  cat(sprintf("Assignment certificate: %s (%s)\n", verdict, arith))
+  cat("Assignment certificate:", .certificate_verdict(x), "\n")
   if (!is.null(x$scope)) cat("  over", .scope_text(x$scope), "\n")
   cat(sprintf("  cost %.10g, lower bound %.10g, max suboptimality %s\n",
               x$primal_objective, x$dual_objective,

@@ -197,7 +197,7 @@ test_that("a distance cut never exceeds the cost of a selection it bounds", {
       for (m in at_k) {
         left <- which(m > 0L)
         right <- m[left]
-        base <- inst$cost[cbind(left, right)] - index$cost_shift
+        base <- inst$cost[cbind(left, right)]
         cut_terms <- c(as.vector(u[left, , drop = FALSE]),
                        as.vector(v[right, , drop = FALSE]))
         expect_lte(lap_exact_compare(lap_exact_dot(cut_terms, rep(1, length(cut_terms))),
@@ -496,5 +496,4 @@ test_that("the report carries the balance and the constraints it was given", {
   expect_identical(report$balance$n_left - report$balance$n_right,
                    report$balance$imbalance)
   expect_gt(report$precision_headroom, 1)
-  expect_equal(report$shift, min(cost))
 })

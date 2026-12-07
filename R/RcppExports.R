@@ -221,8 +221,8 @@ lap_pricing_seed <- function(session, width) {
     .Call(`_couplr_lap_pricing_seed`, session, width)
 }
 
-lap_pricing_price_exact <- function(session, u, v, offset, keep_per_row) {
-    .Call(`_couplr_lap_pricing_price_exact`, session, u, v, offset, keep_per_row)
+lap_pricing_price_exact <- function(session, u, v, keep_per_row) {
+    .Call(`_couplr_lap_pricing_price_exact`, session, u, v, keep_per_row)
 }
 
 lap_flow_exact_read <- function(n_nodes, supply, tail, head, lower, upper, cost, flow, potential, pair_arc, pair_left, pair_right, left_node, right_node) {
@@ -249,12 +249,12 @@ lap_select_solve <- function(c, lower, upper, integer, rows, theta, integral_obj
     .Call(`_couplr_lap_select_solve`, c, lower, upper, integer, rows, theta, integral_objective, perturb, incumbent, oracle, node_limit, time_limit, should_stop, separator)
 }
 
-lap_select_lift_dense <- function(cost, shift, in_left, in_right, u, v) {
-    .Call(`_couplr_lap_select_lift_dense`, cost, shift, in_left, in_right, u, v)
+lap_select_lift_dense <- function(cost, in_left, in_right, u, v) {
+    .Call(`_couplr_lap_select_lift_dense`, cost, in_left, in_right, u, v)
 }
 
-lap_pricing_lift <- function(session, shift, in_left, in_right, u, v) {
-    .Call(`_couplr_lap_pricing_lift`, session, shift, in_left, in_right, u, v)
+lap_pricing_lift <- function(session, in_left, in_right, u, v) {
+    .Call(`_couplr_lap_pricing_lift`, session, in_left, in_right, u, v)
 }
 
 lap_pricing_cost <- function(session, i, j) {

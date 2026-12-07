@@ -41,3 +41,12 @@ variable issues, problem variables, suggestions, and quality assessment.
 \description{
 Comprehensive diagnostics for a distance matrix with actionable suggestions.
 }
+\examples{
+set.seed(1)
+left <- data.frame(id = 1:8, age = rnorm(8, 40, 8), score = rnorm(8))
+right <- data.frame(id = 9:20, age = rnorm(12, 45, 8), score = rnorm(12))
+cost <- as.matrix(compute_distances(left, right, vars = c("age", "score")))
+diag <- diagnose_distance_matrix(cost, left, right,
+                                 vars = c("age", "score"), warn = FALSE)
+summary(diag)
+}

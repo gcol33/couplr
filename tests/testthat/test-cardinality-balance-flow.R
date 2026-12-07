@@ -107,7 +107,7 @@ bal_objective <- function(matching, hier, index, cost) {
   }, numeric(1))
 
   distance <- if (n_pairs) {
-    sum(cost[cbind(left_idx, right_idx)]) - n_pairs * index$cost_shift
+    sum(cost[cbind(left_idx, right_idx)])
   } else {
     0
   }
@@ -732,5 +732,5 @@ test_that("a matched set states its pairs as a vector or as a table", {
   read <- .balance_flow_read(built$index, by_vector)
   expect_identical(read$matching, c(2L, 1L))
   expect_identical(read$n_pairs, 2L)
-  expect_equal(read$total_distance, 3 + 2 - 2 * built$index$cost_shift)
+  expect_equal(read$total_distance, 3 + 2)
 })

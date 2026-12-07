@@ -69,7 +69,10 @@ assignment.
 
 \code{glance()} on a certificate returns one row with \code{certified},
 \code{arithmetic}, \code{primal_objective}, \code{dual_objective}, \code{duality_gap} and,
-for an assignment certificate, \code{max_suboptimality}.
+for an assignment certificate, \code{max_suboptimality}. \code{certified} with
+\code{arithmetic == "exact"} is a proof of optimality, and \code{duality_gap} is
+then 0; with \code{arithmetic == "double"} the conditions hold within the
+tolerance and \code{duality_gap} is the difference of the two objectives.
 }
 \examples{
 set.seed(1)

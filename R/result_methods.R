@@ -210,6 +210,47 @@ certificate.assignment_duals_result <- function(x, ...) NextMethod()
 #' @export
 unmatched_units.lap_solve_result <- function(x, ...) .assignment_metadata(x)$unmatched
 
+# The pairs of an assignment result. A result of lap_solve() is a data frame of
+# them already, with the identifiers and the cost column it was given.
+.assignment_pairs_frame <- function(x) {
+  if (!is.data.frame(x)) return(.assignment_pairs(x))
+  class(x) <- setdiff(class(x), "lap_solve_result")
+  x
+}
+
+#' @rdname assignment
+#' @details `as.data.frame()` and `tidy()` of a result give one row per
+#'   matched row of the cost matrix, with its row index `source` and its
+#'   column index `target`; `glance()` gives one row with `status`,
+#'   `total_cost`, `n_matched`, `method_used` and `certified` (`NA` when no
+#'   certificate was computed).
+#' @param row.names,optional Ignored.
+#' @export
+as.data.frame.lap_solve_result <- function(x, row.names = NULL,
+                                           optional = FALSE, ...) {
+  as.data.frame(.assignment_pairs_frame(x))
+}
+
+#' @rdname assignment
+#' @export
+tidy.lap_solve_result <- function(x, ...) {
+  tibble::as_tibble(.assignment_pairs_frame(x))
+}
+
+#' @rdname assignment
+#' @export
+glance.lap_solve_result <- function(x, ...) {
+  metadata <- .assignment_metadata(x)
+  cert <- metadata$certificate
+  tibble::tibble(
+    status = metadata$status %||% NA_character_,
+    total_cost = as.numeric(metadata$total_cost),
+    n_matched = nrow(.assignment_pairs(x)),
+    method_used = metadata$method_used %||% NA_character_,
+    certified = if (is.null(cert)) NA else isTRUE(cert$certified_optimal)
+  )
+}
+
 #' @export
 certificate.couplr_path <- function(x, ...) x[["certificate"]]
 
@@ -281,6 +322,8 @@ glance.couplr_result <- function(x, ...) {
     isTRUE(card$certified)
   } else if (!is.null(cert)) {
     isTRUE(cert$certified_optimal)
+  } else if (isTRUE(x$uncertified_request)) {
+    FALSE
   } else {
     NA
   }
@@ -455,7 +498,10 @@ print.summary.couplr_result <- function(x, ...) {
 #' @rdname result_accessors
 #' @details `glance()` on a certificate returns one row with `certified`,
 #'   `arithmetic`, `primal_objective`, `dual_objective`, `duality_gap` and,
-#'   for an assignment certificate, `max_suboptimality`.
+#'   for an assignment certificate, `max_suboptimality`. `certified` with
+#'   `arithmetic == "exact"` is a proof of optimality, and `duality_gap` is
+#'   then 0; with `arithmetic == "double"` the conditions hold within the
+#'   tolerance and `duality_gap` is the difference of the two objectives.
 #' @export
 glance.assignment_certificate <- function(x, ...) {
   tibble::tibble(
@@ -463,7 +509,7 @@ glance.assignment_certificate <- function(x, ...) {
     arithmetic = x$arithmetic,
     primal_objective = as.numeric(x$primal_objective),
     dual_objective = as.numeric(x$dual_objective),
-    duality_gap = as.numeric(x$duality_gap),
+    duality_gap = .certificate_gap(x),
     max_suboptimality = as.numeric(x$max_suboptimality)
   )
 }
@@ -476,7 +522,7 @@ glance.flow_certificate <- function(x, ...) {
     arithmetic = x$arithmetic,
     primal_objective = as.numeric(x$primal_objective),
     dual_objective = as.numeric(x$dual_objective),
-    duality_gap = as.numeric(x$duality_gap)
+    duality_gap = .certificate_gap(x)
   )
 }
 

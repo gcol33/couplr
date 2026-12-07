@@ -168,7 +168,7 @@ double priced_total(const CostMatrix& work, bool negated,
             LAP_THROW_INFEASIBLE(unmatched);
         }
         if (!work.allowed(i, j)) {
-            LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+            LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         }
         const double c = negated ? -work.at(i, j) : work.at(i, j);
         if (!std::isfinite(c)) {

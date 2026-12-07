@@ -98,7 +98,7 @@ static LapResult auction_core(const CostMatrix& cost, bool maximize,
     for (int i = 0; i < n0; ++i) {
         int j = core.a_of_i[i];
         if (j < 0) LAP_THROW_INFEASIBLE("Could not find full matching");
-        if (!cost.allowed(i, j)) LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+        if (!cost.allowed(i, j)) LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         double c = cost.at(i, j);
         if (!std::isfinite(c)) LAP_THROW_INFEASIBLE("Chosen edge has non-finite cost");
         assignment[i] = j;

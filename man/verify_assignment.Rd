@@ -166,15 +166,21 @@ The exact certificate does not depend on the solver's potentials being
 exact. Optimal duals are sums and differences of cost entries, and a double
 often cannot hold one: on computed costs such as Euclidean or Mahalanobis
 distances the solver's potentials miss exact tightness on some matched arc
-by a unit in the last place. When the duals given pass the numerical
-reading but not the exact one, exact potentials are recovered from the
-matching itself, as shortest-path distances over the cost entries held in
-exact multi-component arithmetic (Shewchuk 1997), and the conditions are
-decided on those. A matching that is not optimal has no such potentials, so
-the recovery cannot certify one; it finds the improving cycle or path
-instead, and the numerical reading stands. Duals that fail even the
-numerical reading certify nothing, and the check fails on them. The
+by a unit in the last place, which on costs of large magnitude is more than
+any fixed tolerance. When the duals given miss the exact reading by no more
+than the tolerance times the largest potential, exact potentials are
+recovered from the matching itself, as shortest-path distances over the
+cost entries held in exact multi-component arithmetic (Shewchuk 1997), and
+the conditions are decided on those; \code{exact_duals_source} says which
+potentials decided the certificate. A matching that is not optimal has no
+such potentials, so the recovery cannot certify one; it finds the improving
+cycle or path instead, and the numerical reading stands. Duals further
+from optimal than that certify nothing, and the check fails on them. The
 recovery costs one pass over the admissible pairs.
+
+The check needs a total cost that double precision can hold. A matching
+whose total overflows, which takes costs near \code{1e308}, is reported as not
+certified, with its objectives \code{NaN}.
 
 Exact potentials generally do not fit in one double each, so they are
 returned as \code{exact_u} and \code{exact_v}, matrices with one row per potential

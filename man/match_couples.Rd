@@ -49,7 +49,10 @@ on, so the same column name is passed to those verbs. Ids read from the
 data must be unique.}
 
 \item{distance}{Distance metric: "euclidean", "manhattan", "mahalanobis",
-or a custom function}
+or a custom function of the two covariate matrices, as they are after
+\code{scale} and \code{weights} were applied, that returns the matrix of
+distances with one row per left unit. A pair for which it returns \code{NA},
+\code{NaN} or \code{Inf} is not admissible, as a pair beyond \code{max_distance} is.}
 
 \item{weights}{Optional named vector of variable weights}
 
@@ -162,9 +165,13 @@ unit of the shorter side, among the units with partners), the certificate
 is the one of the assignment problem over those units and all their
 possible partners, proves the matching optimal among their matchings, and
 names them in its \code{scope}. When even those units cannot all be matched,
-the result is the largest matching and the cheapest among those, and
-\code{\link[=certificate]{certificate()}} returns \code{NULL}. The rule is the same in every memory mode
-and in \code{\link[=match_path]{match_path()}}.}
+the result is the largest matching and the cheapest among those,
+\code{\link[=certificate]{certificate()}} returns \code{NULL}, and \code{print()} and \code{glance()} report the
+result as not certified. The rule is the same in every memory mode and
+in \code{\link[=match_path]{match_path()}}. Matching with \code{block_id} solves each block on its own
+distances, and \code{certify = TRUE} is not available with it; a certificate
+over groups is obtained by giving the group as a caliper instead, for
+example \code{calipers = list(group = 0.5)} on a numeric group code.}
 }
 \value{
 A list with class "matching_result" containing:

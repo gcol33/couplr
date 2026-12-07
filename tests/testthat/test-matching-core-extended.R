@@ -539,5 +539,5 @@ test_that("a matching short of the units that have partners carries no certifica
   expect_identical(g$n_pairs, 2L)
   expect_equal(g$total_distance, 0.05 + 0.2)
   expect_null(certificate(result))
-  expect_true(is.na(g$certified))
+  expect_false(g$certified)
 })

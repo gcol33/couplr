@@ -435,12 +435,15 @@ assignment <- function(cost, maximize = FALSE,
   .certify_result(out, cost, maximize)
 }
 
-# The certificate of a solve result, attached. A matching optimal to within the
-# tolerance but not exactly is one the solver's doubles stopped on with an
-# exactly negative improvement left below their rounding; it is made exactly
-# optimal and the certificate read on the repaired matching. A matching that
-# fails even the tolerance reading is suboptimal by more than rounding, and the
-# certificate reports it as it came.
+# The certificate of a solve result, attached. A matching without an exact
+# certificate whose total is within the relative tolerance of the optimum is
+# one the solver's doubles stopped on with an exactly negative improvement left
+# below their rounding; it is made exactly optimal and the certificate read on
+# the repaired matching. The test is on the certified bound relative to the
+# total, because the rounding of a solver's comparisons grows with the costs:
+# near 1e15 it is of order one, far above any absolute tolerance. A matching
+# further from the optimum than that is suboptimal by more than rounding, and
+# the certificate reports it as it came.
 .certify_result <- function(out, cost, maximize) {
   # A solver that returns no potentials is certified against optimal ones
   # computed here, and the result carries them as it would the solver's own.
@@ -450,7 +453,7 @@ assignment <- function(cost, maximize = FALSE,
     out$v <- duals$v
   }
   cert <- verify_assignment(out, cost, maximize = maximize)
-  if (isTRUE(cert$certified_optimal) && !isTRUE(cert$exact_certificate)) {
+  if (!isTRUE(cert$exact_certificate) && .within_rounding(cert)) {
     repaired <- .exact_assignment(out, cost, maximize)
     if (!identical(repaired$match, out$match)) {
       out <- repaired
@@ -459,6 +462,16 @@ assignment <- function(cost, maximize = FALSE,
   }
   out$certificate <- cert
   out
+}
+
+# Whether a certificate places its matching within the relative tolerance of
+# the optimum: certified at the tolerance, or with a proved bound on the excess
+# of at most the tolerance times the size of the total.
+.within_rounding <- function(cert) {
+  if (isTRUE(cert$certified_optimal)) return(TRUE)
+  bound <- cert$max_suboptimality
+  isTRUE(cert$primal_feasible) && !is.null(bound) && is.finite(bound) &&
+    bound <= cert$tolerance * max(1, abs(cert$primal_objective))
 }
 
 #' Solve a lazy_cost_spec (memory_mode = "lazy" backend for assignment())

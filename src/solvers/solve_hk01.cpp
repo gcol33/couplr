@@ -278,7 +278,7 @@ LapResult solve_hk01(const CostMatrix& cost, bool maximize) {
             LAP_THROW_INFEASIBLE("Row not matched in result");
         }
         if (!cost.allowed(i, j)) {
-            LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+            LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         }
         double c = cost.at(i, j);
         if (!std::isfinite(c)) {

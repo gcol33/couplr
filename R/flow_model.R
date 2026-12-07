@@ -473,7 +473,7 @@ print.flow_certificate <- function(x, ...) {
   cat("Flow certificate:", .certificate_verdict(x), "\n")
   cat(sprintf("  cost %.10g, lower bound %.10g, duality gap %s\n",
               x$primal_objective, x$dual_objective,
-              format(x$duality_gap, digits = 4)))
+              format(.certificate_gap(x), digits = 4)))
   failed <- c("primal feasibility", "dual feasibility",
               "complementary slackness")[!c(isTRUE(x$primal_feasible),
                                            isTRUE(x$dual_feasible),
@@ -503,8 +503,12 @@ print.summary.flow_certificate <- function(x, ...) {
   cat(sprintf("  dual_feasible            %s\n", flag(x$dual_feasible)))
   cat(sprintf("  complementary_slackness  %s   (%.0f violating arc(s))\n",
               flag(x$complementary_slackness), x$n_cs_violations))
-  cat(sprintf("  duality_gap              %.6e\n", x$duality_gap))
-  cat(sprintf("  certified_optimal        %s\n", flag(x$certified_optimal)))
+  if (identical(x$arithmetic, "exact") && isTRUE(x$certified_optimal)) {
+    cat("  duality_gap              0 (exact)\n")
+  } else {
+    cat(sprintf("  duality_gap              %.6e\n", x$duality_gap))
+  }
+  cat(.certified_line(x))
   if (identical(x$arithmetic, "exact")) {
     cat(sprintf("  arithmetic               exact, no tolerance (%s potentials)\n\n",
                 if (is.null(x$exact_potentials_source)) "solver"

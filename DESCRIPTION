@@ -60,7 +60,8 @@ Suggests:
     marginaleffects,
     optmatch,
     clue,
-    lpSolve
+    lpSolve,
+    designmatch
 LinkingTo:
     Rcpp
 SystemRequirements: C++17

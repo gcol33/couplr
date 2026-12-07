@@ -42,7 +42,7 @@ DualResult jv_duals_from(const SolveSourceT& work, const ReportSourceT& report,
             LAP_THROW_INFEASIBLE("Could not find full matching");
         }
         if (!report.allowed(i, j)) {
-            LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+            LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         }
         double c = report.at(i, j);
         if (report_negated) c = -c;

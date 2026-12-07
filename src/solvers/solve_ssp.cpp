@@ -75,7 +75,7 @@ LapResult solve_ssp(const CostMatrix& cost, bool maximize) {
             LAP_THROW_INFEASIBLE("Could not find full matching");
         }
         if (!work.allowed(i, j)) {
-            LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+            LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         }
         double c = work.at(i, j);
         if (!std::isfinite(c)) {

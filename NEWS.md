@@ -48,10 +48,54 @@
   `verify_assignment()`, they reported a certified matching as not
   certified. The result now carries the recovered potentials as doubles.
 
+* **Optimal matchings on costs of large magnitude receive an exact
+  certificate.** Exact potentials were recovered from the matching only when
+  the solver's potentials passed the conditions within the absolute tolerance
+  of 1e-9, and a double cannot hold an optimal potential that closely once
+  the costs are large: at costs near 1e15 one unit in the last place is
+  0.125. On costs of the form `a * 1e15 + runif()`, 566 of 1,200 optimal
+  solves came back not certified. The recovery, and the exact improvement
+  step of a certified solve, now take the tolerance relative to the largest
+  potential and to the total, and all 1,200 are certified exactly.
+  Potentials further from optimal than that still certify nothing.
+
+* A certified flow prints a duality gap of 0. `print()` and `summary()` of an
+  exact `flow_certificate` showed the difference of the two objectives as
+  computed in double precision, which could differ from zero by rounding
+  beside "optimal (exact arithmetic)". `glance()` of an exact certificate
+  reports the gap as 0 as well.
+
+* `summary()` of a certificate that holds within the tolerance says so on its
+  `certified_optimal` line, "TRUE (within tolerance 1e-09)".
+
+* **A requested certificate that could not be given is reported as not
+  certified.** When `match_couples()` is asked for a certificate and not
+  every unit with an admissible partner can be matched, the result has no
+  certificate; `glance()` returned `certified = NA` for it and `print()` did
+  not mention it. `glance()` now returns `FALSE` and `print()` shows
+  "Certified optimal: no". Without a request the entry stays `NA`.
+
 * The first line of a printed `assignment_certificate` or `flow_certificate`
   separates a proof from a check within tolerance: "optimal (exact
   arithmetic)" or "not certified (exact arithmetic)", and "conditions hold
   within tolerance 1e-09" or "not certified (tolerance 1e-09)".
+
+## Assignment results
+
+* `as.data.frame()`, `tidy()` and `glance()` have methods for the results of
+  `assignment()` and `lap_solve()`: the matched rows with their columns, and
+  one row with status, total cost, number of matched rows, method and
+  whether the result is certified.
+
+* **The total of a solver added with `register_lap_solver()` is computed from
+  its matching.** A `total_cost` returned by a registered function was
+  reported as it came, so a solver that returned a wrong total had it printed
+  beside a matching with another total. The total is now always the sum of
+  the costs of the returned matching.
+
+* A problem without a feasible matching stops with the same message in every
+  solver, "No feasible matching exists given forbidden edges"; six solvers
+  reported it as "Chosen forbidden edge".
 
 ## Memory
 
@@ -89,6 +133,11 @@
   margins are narrower.
 
 ## Documentation
+
+* The help of `match_couples()` states what a distance function receives
+  (the covariate matrices after `scale` and `weights`), that a pair for
+  which it returns `NA`, `NaN` or `Inf` is not admissible, and that
+  `certify = TRUE` is not available with `block_id`.
 
 * `balance_table()`, `diagnose_distance_matrix()` and
   `preprocess_matching_vars()` have examples. The `lap_solvers()` example

@@ -436,7 +436,7 @@ LapResult solve_ssap_bucket(const CostMatrix& cost, bool maximize) {
 
             // Use ORIGINAL cost
             if (!cost.allowed(i, row_match[i])) {
-                LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+                LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
             }
             double c = cost.at(i, row_match[i]);
             if (!std::isfinite(c)) {
@@ -455,7 +455,7 @@ LapResult solve_ssap_bucket(const CostMatrix& cost, bool maximize) {
 
             // Use ORIGINAL cost
             if (!cost.allowed(j, i)) {
-                LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+                LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
             }
             double c = cost.at(j, i);
             if (!std::isfinite(c)) {

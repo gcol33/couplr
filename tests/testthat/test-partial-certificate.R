@@ -45,7 +45,7 @@ test_that("a matching short of the units with partners has no certificate in eac
     expect_identical(g$n_pairs, 2L, info = mode)
     expect_equal(g$total_distance, 0.02 + 0.1, info = mode)
     expect_null(certificate(m))
-    expect_true(is.na(g$certified), info = mode)
+    expect_false(g$certified, info = mode)
   }
   # The implicit loop's witness is read in the caller's indices: left units 1
   # and 2 reach right unit 11 alone.

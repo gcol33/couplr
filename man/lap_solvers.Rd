@@ -44,9 +44,11 @@ A solver is a function \code{solve(cost, maximize, ...)} that receives a numeric
 matrix with no more rows than columns (forbidden pairs are \code{Inf}, or \code{-Inf}
 when \code{maximize = TRUE}) and returns either an integer vector giving the
 column assigned to each row, 0 for an unmatched row, or a list with that
-vector as \code{match} and optionally \code{total_cost}, \code{status} and the dual
-potentials \code{u} (rows) and \code{v} (columns). \code{\link[=assignment]{assignment()}} transposes a
-problem with more rows than columns before calling it, computes the status and, for a solver
+vector as \code{match} and optionally \code{status} and the dual potentials \code{u}
+(rows) and \code{v} (columns). The total cost is computed from the matrix and
+the returned \code{match}; a \code{total_cost} the solver returns is not used.
+\code{\link[=assignment]{assignment()}} transposes a problem with more rows than columns before
+calling it, computes the status and, for a solver
 registered here, attaches a certificate by default: \code{\link[=verify_assignment]{verify_assignment()}}
 checks the returned potentials when \code{potentials = TRUE} and otherwise
 computes optimal ones, so a registered solver's answer is proved optimal or

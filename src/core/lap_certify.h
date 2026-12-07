@@ -238,8 +238,9 @@ struct CertificateReport {
 //
 // Auto reports the exact conclusion when the exact conditions hold and the
 // numerical one otherwise, which is the strongest statement the instance
-// supports: the exact conditions imply the numerical ones at any non-negative
-// tolerance, so Auto never certifies anything Double would refuse.
+// supports. Exact conditions that hold on the doubles given imply the
+// numerical ones at any non-negative tolerance; exact conditions that hold on
+// recovered potentials prove the matching whatever the doubles given were.
 //
 // Exact refuses to fall back, and is the mode to ask for when the point is the
 // strength of the proof rather than the answer.
@@ -610,16 +611,20 @@ CertificateReport certify_assignment_impl(const Source& src,
     // The doubles missed exactness. Expansions the caller holds are asked
     // next, and they are the duals the exact counts then describe.
     //
-    // Failing that, a numerical pass means the doubles are optimal potentials
-    // to within tol, and on computed costs a miss that small is almost always
-    // the double failing to hold an optimal potential rather than the matching
-    // failing to be optimal. So the potentials the matching itself determines
-    // are recovered and asked instead. They prove the matching, not the duals,
-    // so the counts keep describing the duals that were given; what changes is
-    // the certificate, and exact_duals_source says why. Duals that do not pass
-    // even the numerical reading certify nothing, and the check fails on them
-    // as it always has. A matching that is not optimal has no exact potentials,
-    // so a recovery that fails leaves the doubles' answer standing.
+    // Failing that, doubles that are optimal potentials to within rounding
+    // mean that on computed costs the miss is almost always the double failing
+    // to hold an optimal potential rather than the matching failing to be
+    // optimal. So the potentials the matching itself determines are recovered
+    // and asked instead. A double misses an optimal potential by a unit in its
+    // own last place, which is 1e-16 on costs near one and 0.125 on costs near
+    // 1e15, so "within rounding" is the tolerance taken relative to the
+    // largest potential or matched cost and not the absolute tolerance of the
+    // numerical reading. The recovered potentials prove the matching, not the
+    // duals, so the counts keep describing the duals that were given; what
+    // changes is the certificate, and exact_duals_source says why. Duals
+    // further from optimal than that certify nothing, and the check fails on
+    // them as it always has. A matching that is not optimal has no exact
+    // potentials, so a recovery that fails leaves the doubles' answer standing.
     if (want_exact && rep.primal_feasible && !rep.exact_certificate) {
         const auto adopt = [&](const std::vector<exact::Expansion>& eu,
                                const std::vector<exact::Expansion>& ev,
@@ -648,7 +653,16 @@ CertificateReport certify_assignment_impl(const Source& src,
                       : exact::check_expansion_duals(src, match, *extra.u, *extra.v),
                   extra.source, true);
         }
-        if (!rep.exact_certificate && extra.recover && numerical) {
+        double scale = 1.0;
+        for (const double x : u) scale = std::max(scale, std::abs(x));
+        for (const double x : v) scale = std::max(scale, std::abs(x));
+        const double tol_rel = tol * scale;
+        const bool near_optimal =
+            rep.min_reduced_cost >= -tol_rel &&
+            (!sign_condition_applies || rep.max_v <= tol_rel) &&
+            rep.max_matched_slack <= tol_rel &&
+            rep.max_v_unmatched <= tol_rel;
+        if (!rep.exact_certificate && extra.recover && near_optimal) {
             const exact::AssignmentPotentials recovered =
                 exact::recover_assignment_potentials(src, match, v);
             if (recovered.ok) {

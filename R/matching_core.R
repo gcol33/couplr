@@ -208,6 +208,23 @@
   }
 }
 
+# The duality gap a certificate reports. An exact certificate proves the gap
+# zero; the difference of its two objectives in doubles is their rounding and
+# is not reported as a gap.
+.certificate_gap <- function(x) {
+  if (identical(x$arithmetic, "exact") && isTRUE(x$certified_optimal)) 0
+  else as.numeric(x$duality_gap)
+}
+
+# The `certified_optimal` line of a certificate summary. A conclusion reached
+# within the tolerance says so on the line itself.
+.certified_line <- function(x) {
+  within <- isTRUE(x$certified_optimal) && !identical(x$arithmetic, "exact")
+  sprintf("  certified_optimal        %s%s\n",
+          if (isTRUE(x$certified_optimal)) "TRUE " else "FALSE",
+          if (within) sprintf("   (within tolerance %.0e)", x$tolerance) else "")
+}
+
 # One sentence on the units a certificate covers, for print() and summary().
 .scope_text <- function(scope) {
   sprintf("%s of %s left and %s of %s right units, those with an admissible partner",
@@ -1206,7 +1223,10 @@
 #'   data must be unique.
 #' @param vars Variable names to use for distance computation
 #' @param distance Distance metric: "euclidean", "manhattan", "mahalanobis",
-#'   or a custom function
+#'   or a custom function of the two covariate matrices, as they are after
+#'   `scale` and `weights` were applied, that returns the matrix of
+#'   distances with one row per left unit. A pair for which it returns `NA`,
+#'   `NaN` or `Inf` is not admissible, as a pair beyond `max_distance` is.
 #' @param weights Optional named vector of variable weights
 #' @param scale Scaling method: FALSE (none), "standardize", "range", or "robust"
 #' @param auto_scale If TRUE, automatically check variable health and select
@@ -1297,9 +1317,13 @@
 #'   is the one of the assignment problem over those units and all their
 #'   possible partners, proves the matching optimal among their matchings, and
 #'   names them in its `scope`. When even those units cannot all be matched,
-#'   the result is the largest matching and the cheapest among those, and
-#'   [certificate()] returns `NULL`. The rule is the same in every memory mode
-#'   and in [match_path()].
+#'   the result is the largest matching and the cheapest among those,
+#'   [certificate()] returns `NULL`, and `print()` and `glance()` report the
+#'   result as not certified. The rule is the same in every memory mode and
+#'   in [match_path()]. Matching with `block_id` solves each block on its own
+#'   distances, and `certify = TRUE` is not available with it; a certificate
+#'   over groups is obtained by giving the group as a caliper instead, for
+#'   example `calipers = list(group = 0.5)` on a numeric group code.
 #' @return A list with class "matching_result" containing:
 #'   - `pairs`: Tibble of matched pairs with distances
 #'   - `unmatched`: List of unmatched left and right IDs
@@ -1409,7 +1433,7 @@ match_couples <- function(left, right = NULL,
       stop("memory_mode does not apply to a precomputed distance object; it ",
            "was fixed when compute_distances() built it", call. = FALSE)
     }
-    return(match_couples_from_distance(
+    return(.note_missing_certificate(isTRUE(certify), match_couples_from_distance(
       left,
       max_distance = max_distance,
       calipers = calipers,
@@ -1423,7 +1447,7 @@ match_couples <- function(left, right = NULL,
       return_unmatched = return_unmatched,
       return_diagnostics = return_diagnostics,
       check_costs = check_costs
-    ))
+    )))
   }
 
   # Standard path: left and right are datasets
@@ -1571,7 +1595,19 @@ match_couples <- function(left, right = NULL,
     result$info <- result$info[intersect(keep, names(result$info))]
   }
 
-  structure(result, class = c("matching_result", "couplr_result"))
+  .note_missing_certificate(
+    isTRUE(certify) || implicit,
+    structure(result, class = c("matching_result", "couplr_result")))
+}
+
+# A certificate was asked for and the solve could give none, which happens when
+# not every unit with an admissible partner can be matched. The result says so,
+# and glance() and print() then report it as not certified.
+.note_missing_certificate <- function(requested, result) {
+  if (requested && is.null(result$certificate)) {
+    result$uncertified_request <- TRUE
+  }
+  result
 }
 
 #' Match from Precomputed Distance Object

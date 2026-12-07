@@ -353,7 +353,7 @@ LapResult auction_core_lazy(const Source& cost, EpsilonScalingOptions options) {
         for (int64_t i = 0; i < n0; ++i) {
             int j = core.a_of_i[static_cast<size_t>(i)];
             if (j < 0) LAP_THROW_INFEASIBLE("Could not find full matching");
-            if (!cost.allowed(i, j)) LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+            if (!cost.allowed(i, j)) LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
             double c = cost.at(i, j);
             if (cost.is_negated()) c = -c;
             if (!std::isfinite(c)) LAP_THROW_INFEASIBLE("Chosen edge has non-finite cost");
@@ -388,7 +388,7 @@ LapResult auction_core_lazy(const Source& cost, EpsilonScalingOptions options) {
     for (int64_t i = 0; i < n0; ++i) {
         int j = core.a_of_i[static_cast<size_t>(i)];
         if (j < 0) LAP_THROW_INFEASIBLE("Could not find full matching");
-        if (!cost.allowed(i, j)) LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+        if (!cost.allowed(i, j)) LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         double c = cost.at(i, j);
         if (cost.is_negated()) c = -c;
         if (!std::isfinite(c)) LAP_THROW_INFEASIBLE("Chosen edge has non-finite cost");

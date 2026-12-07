@@ -12,8 +12,8 @@
 .lap_registry <- new.env(parent = emptyenv())
 
 # Store one entry. `solve(cost, maximize, auction_eps)` returns a list with
-# `match` (1-based column per row, 0 = unmatched) and optionally `total_cost`,
-# `u`, `v` and `status`.
+# `match` (1-based column per row, 0 = unmatched) and optionally `u`, `v` and
+# `status`; a built-in solver also returns `total_cost`.
 .add_lap_solver <- function(name, solve, algorithm, reference = NA_character_,
                             potentials = FALSE, lazy = FALSE, builtin = TRUE) {
   assign(name, list(name = name, solve = solve, algorithm = algorithm,
@@ -84,7 +84,9 @@
 
 # Run a registered solver on a matrix with rows <= columns and return the raw
 # result in the shape the built-in solvers use. A solver may return the match
-# vector alone; the total is then read off the matrix.
+# vector alone. The total of a solver registered by the user is read off the
+# matrix whatever total it returned, so the total reported is the total of the
+# matching reported.
 .run_lap_solver <- function(entry, cost, maximize, auction_eps = NULL) {
   res <- entry$solve(cost, maximize, auction_eps = auction_eps)
   if (!is.list(res)) res <- list(match = res)
@@ -102,9 +104,9 @@
          call. = FALSE)
   }
   res$match <- as.integer(match)
-  if (is.null(res[["total_cost"]])) {
+  if (!isTRUE(entry$builtin) || is.null(res[["total_cost"]])) {
     hit <- res$match > 0L
-    res$total_cost <- sum(cost[cbind(which(hit), res$match[hit])])
+    res$total_cost <- .plain_sum(cost[cbind(which(hit), res$match[hit])])
   }
   res
 }
@@ -118,9 +120,11 @@
 #' matrix with no more rows than columns (forbidden pairs are `Inf`, or `-Inf`
 #' when `maximize = TRUE`) and returns either an integer vector giving the
 #' column assigned to each row, 0 for an unmatched row, or a list with that
-#' vector as `match` and optionally `total_cost`, `status` and the dual
-#' potentials `u` (rows) and `v` (columns). [assignment()] transposes a
-#' problem with more rows than columns before calling it, computes the status and, for a solver
+#' vector as `match` and optionally `status` and the dual potentials `u`
+#' (rows) and `v` (columns). The total cost is computed from the matrix and
+#' the returned `match`; a `total_cost` the solver returns is not used.
+#' [assignment()] transposes a problem with more rows than columns before
+#' calling it, computes the status and, for a solver
 #' registered here, attaches a certificate by default: [verify_assignment()]
 #' checks the returned potentials when `potentials = TRUE` and otherwise
 #' computes optimal ones, so a registered solver's answer is proved optimal or

@@ -204,7 +204,7 @@ LapResult solve_bottleneck(const CostMatrix& cost, bool maximize) {
             LAP_THROW_INFEASIBLE("Could not find full matching");
         }
         if (!cost.allowed(i, j)) {
-            LAP_THROW_INFEASIBLE("Chosen forbidden edge");
+            LAP_THROW_INFEASIBLE("No feasible matching exists given forbidden edges");
         }
         double c = cost.at(i, j);
         if (!std::isfinite(c)) {

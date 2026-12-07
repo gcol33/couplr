@@ -1596,7 +1596,8 @@ match_couples <- function(left, right = NULL,
   }
 
   .note_missing_certificate(
-    isTRUE(certify) || implicit,
+    isTRUE(certify) ||
+      (implicit && is.null(certify) && !greedy && !isTRUE(replace)),
     structure(result, class = c("matching_result", "couplr_result")))
 }
 

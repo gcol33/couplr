@@ -1,33 +1,4 @@
-# couplr 2.0.4
-
-## Cardinality matching
-
-* The balance network of `cardinality_match()` carries every pair at its
-  distance as given. It used to subtract the smallest distance first, in
-  double precision, which could round two distances one ulp apart to the same
-  arc cost, so that a certified selection was optimal for the rounded costs
-  and not always for the distances themselves; the reported pair distances
-  were off in the last digits for the same reason. The fine-balance and the
-  moment searches both read the original distances now, and negative
-  distances are handled by the solver's starting potentials.
-
-## Certificates
-
-* The first line of a printed `assignment_certificate` or `flow_certificate`
-  separates a proof from a check within tolerance: "optimal (exact
-  arithmetic)" or "not certified (exact arithmetic)", and "conditions hold
-  within tolerance 1e-09" or "not certified (tolerance 1e-09)".
-
-## Documentation
-
-* `balance_table()`, `diagnose_distance_matrix()` and
-  `preprocess_matching_vars()` have examples. The `lap_solvers()` example
-  can be run more than once in a session, and its help says which
-  orientation `assignment()` transposes. The `x` argument of
-  `verify_assignment()` and `verify_flow()` is described for the verifier and
-  for `print()`.
-
-# couplr 2.0.3
+# couplr 2.1.0
 
 ## Cardinality matching
 
@@ -37,51 +8,14 @@
   and implicit, as a caliper of width 1/2 on integer group codes, so the
   certificate's Hall rows account for it as for any caliper.
 
-# couplr 2.0.2
-
-## Plots
-
-* The Love plot of `plot()` on a balance diagnostics object draws its
-  variable names and legend at full text size, places the legend below the
-  axis instead of over the data, sizes the left margin to the longest
-  variable name and sets the x-axis range from the plotted differences and
-  the threshold lines instead of mirroring the largest difference. The key
-  for differences beyond the threshold reads "after, beyond" followed by the threshold.
-* `plot()` on a caliper path draws its legend at full text size, centred
-  above the two panels instead of inside the left one, and uses narrower
-  margins.
-
-# couplr 2.0.1
-
-## Memory
-
-* **Implicit mode stores a pair as a column index and a cost.** The flow
-  network kept every stored pair as a full arc (tail, head, bounds, cost)
-  with a copy of its row and column, and each solve built a residual graph
-  with two more entries per pair. Pairs now live in one per-row store, the
-  flow on them is a byte per pair, and the solver reads the residual graph
-  of the pair arcs from that store and from a list of the pairs that carry
-  flow. On the NHANES smokers against never-smokers problem (5,249 by
-  15,122, 441,155 stored pairs, Windows) the peak working set of the solve
-  fell from 62 MB to 19 MB above its start, and what stays allocated between
-  rounds is about 19 bytes per stored pair. The re-seeding round no longer
-  holds its per-row lists while the candidate set grows, and new pairs join
-  the store without an intermediate copy.
-* Where several matchings are optimal, implicit mode can return a different
-  one of them than 2.0.0: new pairs now join their row in column order
-  rather than the end of the store, which changes the order ties are met in.
-
-## Certificates
-
-* **`potentials()` of an implicit-mode result returns the potentials its
-  certificate was decided on.** When the exact check recovered potentials
-  from the matching, the result kept the potentials of the last restricted
-  master, which could violate dual feasibility on pairs outside the stored
-  set although the matching was certified. Passed back to
-  `verify_assignment()`, they reported a certified matching as not
-  certified. The result now carries the recovered potentials as doubles.
-
-## Cardinality matching
+* The balance network of `cardinality_match()` carries every pair at its
+  distance as given. It used to subtract the smallest distance first, in
+  double precision, which could round two distances one ulp apart to the same
+  arc cost, so that a certified selection was optimal for the rounded costs
+  and not always for the distances themselves; the reported pair distances
+  were off in the last digits for the same reason. The fine-balance and the
+  moment searches both read the original distances now, and negative
+  distances are handled by the solver's starting potentials.
 
 * **`cardinality_match()` with moment constraints no longer stops on large
   samples.** Its search cached each pinned solve under a name built from the
@@ -104,18 +38,64 @@
   returns no pairs; set `time_limit = Inf` and bound the search with
   `node_limit` for such problems.
 
+## Certificates
+
+* **`potentials()` of an implicit-mode result returns the potentials its
+  certificate was decided on.** When the exact check recovered potentials
+  from the matching, the result kept the potentials of the last restricted
+  master, which could violate dual feasibility on pairs outside the stored
+  set although the matching was certified. Passed back to
+  `verify_assignment()`, they reported a certified matching as not
+  certified. The result now carries the recovered potentials as doubles.
+
+* The first line of a printed `assignment_certificate` or `flow_certificate`
+  separates a proof from a check within tolerance: "optimal (exact
+  arithmetic)" or "not certified (exact arithmetic)", and "conditions hold
+  within tolerance 1e-09" or "not certified (tolerance 1e-09)".
+
+## Memory
+
+* **Implicit mode stores a pair as a column index and a cost.** The flow
+  network kept every stored pair as a full arc (tail, head, bounds, cost)
+  with a copy of its row and column, and each solve built a residual graph
+  with two more entries per pair. Pairs now live in one per-row store, the
+  flow on them is a byte per pair, and the solver reads the residual graph
+  of the pair arcs from that store and from a list of the pairs that carry
+  flow. On the NHANES smokers against never-smokers problem (5,249 by
+  15,122, 441,155 stored pairs, Windows) the peak working set of the solve
+  fell from 62 MB to 19 MB above its start, and what stays allocated between
+  rounds is about 19 bytes per stored pair. The re-seeding round no longer
+  holds its per-row lists while the candidate set grows, and new pairs join
+  the store without an intermediate copy.
+* Where several matchings are optimal, implicit mode can return a different
+  one of them than 2.0.0: new pairs now join their row in column order
+  rather than the end of the store, which changes the order ties are met in.
+
 ## Plots
 
 * `plot()` of a `balance_diagnostics` object draws the Love plot without a
-  title by default, labels its axis "Standardized mean difference", and
-  lists the points beyond the threshold in the legend. `main` and `xlab`
-  set a title and another axis label.
+  title by default and labels its axis "Standardized mean difference"; `main`
+  and `xlab` set a title and another axis label. Variable names and legend
+  are drawn at full text size, the legend sits below the axis instead of over
+  the data, the left margin is sized to the longest variable name, and the
+  x-axis range comes from the plotted differences and the threshold lines
+  instead of mirroring the largest difference. The legend lists the points
+  beyond the threshold under the key "after, beyond" followed by the
+  threshold.
 * `plot()` of a `couplr_path` labels the swept restriction in words, draws
-  certified points filled and points without a certificate open, and
-  writes the axis values horizontally.
+  certified points filled and points without a certificate open, and writes
+  the axis values horizontally. Its legend is drawn at full text size,
+  centred above the two panels instead of inside the left one, and the
+  margins are narrower.
 
 ## Documentation
 
+* `balance_table()`, `diagnose_distance_matrix()` and
+  `preprocess_matching_vars()` have examples. The `lap_solvers()` example
+  can be run more than once in a session, and its help says which
+  orientation `assignment()` transposes. The `x` argument of
+  `verify_assignment()` and `verify_flow()` is described for the verifier and
+  for `print()`.
 * `?cardinality_match` no longer says that ties can change the search
   order across platforms; the selection search is compiled without fused
   multiply-add since 2.0.0.

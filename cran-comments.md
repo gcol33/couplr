@@ -32,6 +32,11 @@ months: 8".
 * win-builder: R 4.6.2, check time 479 s: Status 1 NOTE (as above), tests
   FAIL 0 | PASS 10285.
 * local Windows 11, R 4.6.2, R CMD check --as-cran: Status OK.
+* R-hub (2026-12-17, tag v2.1.1): clang-asan and clang-ubsan Status OK with
+  no sanitizer reports; valgrind Status OK, 0 errors, no definitely or
+  possibly lost memory; gcc-asan tests OK with no sanitizer reports (ggraph
+  and tidygraph left out of that container, so the `algorithms` vignette
+  code stopped there).
 
 ## Downstream dependencies
 

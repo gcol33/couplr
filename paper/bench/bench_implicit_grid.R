@@ -66,7 +66,7 @@ source(file.path(bench_dir, "bench_common.R"))
 runs_csv    <- file.path(results_dir, "implicit-grid-runs.csv")
 
 argv   <- commandArgs(TRUE)
-QUICK  <- any(argv == "--quick")
+QUICK  <- bench_reduced()
 SWEEPS <- sub("^--sweep=", "", argv[grepl("^--sweep=", argv)])
 
 TIMEOUT_S <- 3600
@@ -88,13 +88,13 @@ sweeps <- list(
                    levels = c(2000L, 5000L, 10000L, 20000L, 50000L), seeds = 3L)
 )
 if (QUICK) {
-  base_cell$n_total <- 1200L
+  base_cell$n_total <- 2000L
   sweeps <- list(
-    dimension = list(vary = "dim", levels = c(2L, 8L), seeds = 2L),
-    cloud     = list(vary = "cloud",
-                     levels = c("gaussian", "shifted", "contested", "shell"),
+    dimension = list(vary = "dim", levels = c(2L, 4L, 8L, 16L, 32L), seeds = 2L),
+    cloud     = list(vary = "cloud", levels = names(point_clouds), seeds = 2L),
+    caliper   = list(vary = "caliper", levels = c("none", "boundary", "mid"),
                      seeds = 2L),
-    caliper   = list(vary = "caliper", levels = c("none", "boundary"), seeds = 2L)
+    size      = list(vary = "n_total", levels = c(2000L, 5000L), seeds = 2L)
   )
 }
 if (length(SWEEPS)) sweeps <- sweeps[SWEEPS]

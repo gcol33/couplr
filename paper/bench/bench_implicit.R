@@ -61,11 +61,10 @@ SIZES       <- c(500L, 2000L, 5000L, 10000L, 20000L, 50000L)
 DENSE_SIZES <- c(500L, 2000L, 5000L, 10000L)
 TIMEOUT_S   <- 3600   # per cell; a cell that exceeds it is recorded, not dropped
 
-## A reduced grid, small enough that every arm runs to completion in seconds
-## and every size carries the dense arm. It exercises the arms themselves; the
-## article reads the full grid above.
-if (any(commandArgs(TRUE) == "--quick")) {
-  SIZES       <- c(300L, 600L)
+## The reduced study: the smaller sizes of the full grid, each with the dense
+## arm, where every arm finishes without a time limit.
+if (bench_reduced()) {
+  SIZES       <- c(500L, 2000L, 5000L)
   DENSE_SIZES <- SIZES
   TIMEOUT_S   <- 60
 }

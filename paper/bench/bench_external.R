@@ -18,6 +18,7 @@ bench_dir <- local({
   dirname(normalizePath(sub("^--file=", "", f[1]), winslash = "/"))
 })
 source(file.path(bench_dir, "bench_setup.R"))
+source(file.path(bench_dir, "bench_common.R"))
 
 suppressPackageStartupMessages({
   load_couplr()
@@ -45,7 +46,7 @@ writeLines(c(
 scipy_match <- function(cost) {
   fin <- tempfile(); fout <- tempfile()
   writeBin(as.vector(cost), fin, endian = "little")
-  status <- system2("python3", c(py_solver, fin, nrow(cost), ncol(cost), fout))
+  status <- system2(python_cmd(), c(py_solver, fin, nrow(cost), ncol(cost), fout))
   if (status != 0) stop("scipy solve failed")
   readBin(fout, "integer", n = nrow(cost), size = 4, endian = "little")
 }
@@ -72,6 +73,20 @@ tools <- list(
   scipy    = scipy_match
 )
 
+## SciPy is called through Python. The full study needs it; a reduced run on a
+## machine without it leaves SciPy out and says so.
+scipy_found <- identical(tryCatch(suppressWarnings(system2(python_cmd(),
+  c("-c", shQuote("import scipy")), stdout = FALSE, stderr = FALSE)),
+  error = function(e) 1L), 0L)
+if (!scipy_found) {
+  if (!bench_reduced()) {
+    stop("The external comparison needs Python with SciPy; name the Python ",
+         "executable in COUPLR_BENCH_PYTHON.", call. = FALSE)
+  }
+  message("Python with SciPy not found: SciPy is left out of this reduced run.")
+  tools$scipy <- NULL
+}
+
 make_cost <- function(kind, n, m) {
   switch(kind,
     integer = matrix(sample.int(10000L, n * m, replace = TRUE), n, m) + 0,
@@ -83,9 +98,13 @@ make_cost <- function(kind, n, m) {
     })
 }
 
-shapes <- list(c(100, 100), c(400, 400), c(1000, 1000), c(200, 600))
+shapes <- if (bench_reduced()) {
+  list(c(100, 100), c(400, 400), c(200, 600))
+} else {
+  list(c(100, 100), c(400, 400), c(1000, 1000), c(200, 600))
+}
 kinds <- c("integer", "uniform", "euclid")
-seeds <- 1:10
+seeds <- if (bench_reduced()) 1:3 else 1:10
 
 rows <- list()
 for (kind in kinds) for (sh in shapes) for (s in seeds) {

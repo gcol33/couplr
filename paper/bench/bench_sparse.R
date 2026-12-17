@@ -57,7 +57,7 @@ source(file.path(bench_dir, "bench_setup.R"))
 source(file.path(bench_dir, "bench_common.R"))
 
 argv  <- commandArgs(TRUE)
-QUICK <- any(argv == "--quick")
+QUICK <- bench_reduced()
 
 ## ---- the R arms -------------------------------------------------------------
 ## Lazy mode computes a distance when the solver asks for it and stores no pair.

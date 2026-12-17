@@ -75,6 +75,8 @@ checkpoint_file <- file.path(results_dir, "path-checkpoint.rds")
 argv <- commandArgs(TRUE)
 SIZES <- if (length(argv) >= 1L) {
   as.integer(strsplit(argv[1], ",", fixed = TRUE)[[1]])
+} else if (bench_reduced()) {
+  c(500L, 2000L)
 } else {
   c(500L, 2000L, 5000L, 20000L)
 }

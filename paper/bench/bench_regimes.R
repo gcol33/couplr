@@ -67,7 +67,7 @@ runs_csv    <- file.path(results_dir, "regime-runs.csv")
 cells_csv   <- file.path(results_dir, "regime-cells.csv")
 
 argv  <- commandArgs(TRUE)
-QUICK <- any(argv == "--quick")
+QUICK <- bench_reduced()
 TIER_ARG <- sub("^--tier=", "", argv[grepl("^--tier=", argv)])
 
 ## ---- the panel --------------------------------------------------------------
@@ -132,11 +132,11 @@ tiers <- list(
 
 if (QUICK) {
   tiers <- list(base = list(
-    shapes    = list(c(60L, 60L), c(60L, 240L)),
-    regimes   = c("int_uniform", "binary", "metric_clustered"),
-    patterns  = c("none", "random_25", "block_4"),
+    shapes    = list(c(500L, 500L), c(500L, 1500L)),
+    regimes   = names(cost_regimes),
+    patterns  = names(forbidden_patterns),
     panel     = panel,
-    instances = 2L, reps = 2L, timeout_s = 60
+    instances = 1L, reps = 3L, timeout_s = 120
   ))
 }
 if (length(TIER_ARG)) tiers <- tiers[TIER_ARG]

@@ -36,7 +36,7 @@ source(file.path(bench_dir, "bench_common.R"))
 
 argv <- commandArgs(TRUE)
 IS_WORKER <- any(argv == "--worker")
-QUICK     <- any(argv == "--quick")
+QUICK     <- bench_reduced()
 
 options(pkg.build_extra_flags = FALSE)
 
@@ -126,11 +126,10 @@ out_csv     <- file.path(results_dir, "memory-results.csv")
 ## memory dispatcher warns from is read out of it rather than restated here.
 load_couplr()
 
-sizes <- if (QUICK) c(1000L, 2000L) else
+sizes <- if (QUICK) c(2000L, 5000L) else
   c(2000L, 5000L, 10000L, 20000L, 50000L)
 sizes <- restrict_grid(data.frame(n_total = sizes), argv)$n_total
-arms  <- if (QUICK) c("baseline", "dense_matrix", "dense", "implicit") else
-  names(arm_needs)
+arms  <- names(arm_needs)
 TIMEOUT_S <- if (QUICK) 300 else 1800
 
 ## Cells recorded and not run, by arm: the smallest size this holds from and

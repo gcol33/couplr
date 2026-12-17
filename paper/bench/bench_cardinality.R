@@ -70,7 +70,7 @@ runs_csv   <- file.path(results_dir, "cardinality-runs.csv")
 values_csv <- file.path(results_dir, "cardinality-values.csv")
 
 argv  <- commandArgs(TRUE)
-QUICK <- any(argv == "--quick")
+QUICK <- bench_reduced()
 
 grid <- data.frame(
   n_total   = c(1000L, 2000L, 5000L, 10000L, 20000L),

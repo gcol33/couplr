@@ -56,7 +56,7 @@ runs_csv   <- file.path(results_dir, "caliper-runs.csv")
 values_csv <- file.path(results_dir, "caliper-values.csv")
 
 argv  <- commandArgs(TRUE)
-QUICK <- any(argv == "--quick")
+QUICK <- bench_reduced()
 
 grid <- data.frame(
   n_total   = c(2000L, 5000L, 10000L, 20000L, 50000L),

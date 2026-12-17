@@ -88,7 +88,7 @@ Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1",
 source(file.path(bench_dir, "bench_common.R"))
 
 argv  <- commandArgs(TRUE)
-QUICK <- any(argv == "--quick")
+QUICK <- bench_reduced()
 GRID  <- sub("^--grid=", "", argv[grepl("^--grid=", argv)])
 
 ## ---- the grids ---------------------------------------------------------------

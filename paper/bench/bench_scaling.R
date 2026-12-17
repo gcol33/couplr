@@ -59,7 +59,7 @@ out_csv     <- file.path(results_dir, "scaling-results.csv")
 runs_csv    <- file.path(results_dir, "scaling-runs.csv")
 
 argv  <- commandArgs(TRUE)
-QUICK <- any(argv == "--quick")
+QUICK <- bench_reduced()
 
 ## ---- benchmark grid ----
 ## Instances first, repetitions inside them. Every size carries at least three
@@ -74,7 +74,8 @@ grid <- data.frame(
   reps      = c(   5L,   5L,    3L,     3L,     1L,     1L)
 )
 if (QUICK) {
-  grid <- data.frame(n_total = c(300L, 600L), instances = 2L, reps = 2L)
+  grid <- data.frame(n_total = c(500L, 2000L, 5000L), instances = 3L,
+                     reps = 3L)
 }
 TIMEOUT_S <- 600  # per run
 

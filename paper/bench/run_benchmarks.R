@@ -3,6 +3,8 @@
 ##   Rscript run_benchmarks.R                    # the default stages
 ##   Rscript run_benchmarks.R memory implicit    # selected stages
 ##   Rscript run_benchmarks.R --fresh memory     # re-measure from scratch
+##   Rscript run_benchmarks.R --reduced          # the reduced study
+##   Rscript run_benchmarks.R --article          # the stages the article reports
 ##
 ## Works from any directory and in an unpacked replication archive: every path
 ## is relative to this file, results go to results/ beside it (or to
@@ -30,7 +32,20 @@ default_stages <- names(benchmark_stages(default_only = TRUE))
 
 args <- commandArgs(trailingOnly = TRUE)
 fresh <- "--fresh" %in% args
-which <- setdiff(args, "--fresh")
+reduced <- "--reduced" %in% args
+article <- "--article" %in% args
+which <- setdiff(args, c("--fresh", "--reduced", "--article"))
+if (article) which <- c(which, names(benchmark_stages(article_only = TRUE)))
+## The reduced study runs every stage at sizes where no time limit is needed,
+## so it also runs where the limit cannot be enforced (Windows). The full study
+## enforces its limits by forking.
+if (reduced) {
+  Sys.setenv(COUPLR_BENCH_REDUCED = "1")
+  if (.Platform$OS.type != "unix") Sys.setenv(COUPLR_BENCH_NO_FORK = "1")
+} else if (.Platform$OS.type != "unix") {
+  stop("The full benchmark study enforces time limits by forking, which needs ",
+       "macOS or Linux. Run the reduced study with --reduced.", call. = FALSE)
+}
 if (!length(which)) which <- default_stages
 unknown <- setdiff(which, names(stages))
 if (length(unknown)) {
@@ -58,6 +73,7 @@ couplr_version <- if (is.na(repo_root)) {
 }
 env <- c(
   paste("run       ", stamp),
+  paste("study     ", if (reduced) "reduced" else "full"),
   paste("platform  ", R.version$platform),
   paste("R         ", R.version.string),
   sprintf("%-10s %s", "couplr", couplr_version),
@@ -79,6 +95,7 @@ env <- c(
   }))
 )
 writeLines(env, file.path(logs, "ENVIRONMENT.txt"))
+writeLines(env, file.path(results_dir, "ENVIRONMENT.txt"))
 cat(env, sep = "\n")
 
 if (fresh) {
@@ -100,12 +117,26 @@ if (fresh) {
 
 rscript <- file.path(R.home("bin"), "Rscript")
 Sys.setenv(COUPLR_BENCH_RESULTS = results_dir)
+
+## The wall time of each stage's latest run, with the study and couplr version
+## it ran under; a stage run again replaces its row.
+times_csv <- file.path(results_dir, "STUDY-TIMES.csv")
+record_time <- function(stage, seconds, status) {
+  row <- data.frame(stage = stage, study = if (reduced) "reduced" else "full",
+                    couplr = couplr_version, seconds = round(seconds, 1),
+                    status = status)
+  old <- if (file.exists(times_csv)) read.csv(times_csv) else row[0, ]
+  utils::write.csv(rbind(old[old$stage != stage, , drop = FALSE], row),
+                   times_csv, row.names = FALSE)
+}
 failed <- character()
 for (name in which) {
   log <- file.path(logs, sprintf("%s-%s.log", name, stamp))
   cat(sprintf("\n=== %s (log: %s)\n", name, log))
+  started <- proc.time()[["elapsed"]]
   status <- system2(rscript, shQuote(file.path(bench_dir, stages[[name]]$script)),
                     stdout = log, stderr = log)
+  record_time(name, proc.time()[["elapsed"]] - started, status)
   cat(sprintf("=== %s exited with status %d\n", name, status))
   if (!identical(status, 0L)) {
     failed <- c(failed, name)

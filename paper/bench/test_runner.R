@@ -30,7 +30,8 @@ for (i in seq_along(code)) {
 }
 writeLines(unlist(lapply(code, deparse)), runner)
 rscript <- file.path(R.home("bin"), "Rscript")
-run <- function(args = character()) {
+run <- function(args = character(), reduced = TRUE) {
+  args <- c(if (reduced) "--reduced", args)
   output <- suppressWarnings(system2(rscript, c("--vanilla", shQuote(runner), args),
                                      stdout = TRUE, stderr = TRUE))
   list(status = if (is.null(attr(output, "status"))) 0L else
@@ -95,13 +96,12 @@ unknown <- run("unknown-stage")
 stopifnot(unknown$status == 1L,
           any(grepl("Unknown stage(s): unknown-stage", unknown$output,
                     fixed = TRUE)))
-writeLines("uninstalled snapshot",
-           file.path(dirname(fixture), "couplr_test-runner.tar.gz"))
-wrong_snapshot <- run("path")
-unlink(file.path(dirname(fixture), "couplr_test-runner.tar.gz"))
-stopifnot(wrong_snapshot$status == 1L,
-          any(grepl("Run replication.R first", wrong_snapshot$output,
-                    fixed = TRUE)))
+if (.Platform$OS.type != "unix") {
+  full <- run("path", reduced = FALSE)
+  stopifnot(full$status == 1L,
+            any(grepl("Run the reduced study with --reduced", full$output,
+                      fixed = TRUE)))
+}
 setwd(old_dir)
 resolved_fixture <- normalizePath(fixture_root, winslash = "/", mustWork = TRUE)
 resolved_parent <- normalizePath(bench_dir, winslash = "/", mustWork = TRUE)

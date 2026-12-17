@@ -23,9 +23,14 @@ repo_root <- local({
   }
 })
 
-bundle_library <- file.path(dirname(bench_dir), "library")
-if (is.na(repo_root) && dir.exists(bundle_library)) {
-  .libPaths(c(bundle_library, .libPaths()))
+## Each stage runs at one of two sizes: the full study the article reports, or
+## a reduced study that runs every stage at sizes a laptop finishes in about an
+## hour. The environment variable COUPLR_BENCH_REDUCED, which
+## `run_benchmarks.R --reduced` sets, or `--quick` on a single stage's command
+## line selects the reduced study.
+bench_reduced <- function() {
+  nzchar(Sys.getenv("COUPLR_BENCH_REDUCED")) ||
+    any(commandArgs(TRUE) == "--quick")
 }
 
 ## pkgbuild's default profile compiles the package at -O0, which would time an
@@ -34,21 +39,9 @@ options(pkg.build_extra_flags = FALSE)
 
 load_couplr <- function() {
   if (is.na(repo_root)) {
-    tarballs <- Sys.glob(file.path(dirname(bench_dir), "couplr_*.tar.gz"))
-    if (length(tarballs)) {
-      stamp <- file.path(bundle_library, "couplr-source.md5")
-      installed <- file.path(bundle_library, "couplr", "DESCRIPTION")
-      if (length(tarballs) != 1L || !file.exists(installed) ||
-          !file.exists(stamp) ||
-          !identical(readLines(stamp, warn = FALSE),
-                     unname(tools::md5sum(tarballs)))) {
-        stop("Run replication.R first to install the bundled couplr snapshot ",
-             "in library/ before running these benchmarks.", call. = FALSE)
-      }
-    }
     if (!requireNamespace("couplr", quietly = TRUE)) {
-      stop("This benchmark needs the couplr package: install the tarball ",
-           "shipped with the replication materials.", call. = FALSE)
+      stop("These benchmarks need the couplr package: R CMD INSTALL the ",
+           "couplr tarball, or install.packages(\"couplr\").", call. = FALSE)
     }
     suppressPackageStartupMessages(library(couplr))
   } else {

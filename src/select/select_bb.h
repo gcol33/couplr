@@ -228,9 +228,11 @@ private:
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count();
     }
 
-    bool stop_now() {
+    // The node budget counts the nodes begun, so it is read only before a new
+    // node; the clock and an interrupt also stop the search inside a node.
+    bool stop_now(bool within_node = false) {
         if (stopping_) return true;
-        if (result_.n_nodes >= limits_.node_limit) {
+        if (!within_node && result_.n_nodes >= limits_.node_limit) {
             result_.stopped = Stop::node_limit;
             stopping_ = true;
         } else if (elapsed() > limits_.time_limit) {
@@ -761,7 +763,7 @@ private:
             // A budget spent between rounds stops the search here: the node
             // goes back among the open nodes with the bound proved for it so
             // far, so the bound the search reports still covers its subtree.
-            if (round > 0 && stop_now()) {
+            if (round > 0 && stop_now(true)) {
                 node.bound = proven;
                 open_.push(active_);
                 return nullptr;

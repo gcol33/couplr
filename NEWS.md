@@ -1,3 +1,10 @@
+# couplr (development version)
+
+* `cardinality_match()` finishes the branch-and-bound node in progress when
+  the search reaches `node_limit`; since 2.1.0 a node that was still adding
+  cuts when the budget was reached went back among the open nodes, which could
+  report a weaker bound. The time limit still stops a node between its rounds.
+
 # couplr 2.1.1
 
 ## Classes

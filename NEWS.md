@@ -1,3 +1,20 @@
+# couplr 2.1.1
+
+## Classes
+
+* Each matching class has its own `tidy()` method returning its table of
+  matched units (pairs, groups, or matched units with their stratum or
+  subclass). `couplr_result` is documented as the virtual parent class that
+  holds the methods the four matching classes share; `?couplr_result` lists
+  the methods of each class.
+* `summary()` of `lap_solve_line_metric()` and `bottleneck_assignment()`
+  results returns an object of class `summary.lap_line_metric_result` or
+  `summary.bottleneck_result`, named after the result it summarises, in
+  place of the shared `summary.assignment_result`, which named no result
+  class.
+* The internal flow solver returns a plain list; `?verify_flow` describes
+  `x` and `problem` by their elements.
+
 # couplr 2.1.0
 
 ## Cardinality matching

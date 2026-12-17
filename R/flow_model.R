@@ -220,7 +220,7 @@ print.couplr_flow_problem <- function(x, ...) {
                         time_limit = as.numeric(time_limit))
   res$status <- .validate_status(res$status)
   res$problem <- problem
-  structure(res, class = "flow_solve_result")
+  res
 }
 
 # The solver compares doubles and stops within its tolerance of the optimum,
@@ -327,7 +327,7 @@ print.couplr_flow_problem <- function(x, ...) {
 #' potentials are of order 1 is checked against `tol` itself. The widest
 #' tolerance any comparison used is reported as `dual_tolerance`.
 #'
-#' The check needs potentials. If `x` carries them, as a solve result does,
+#' The check needs potentials. If `x` is a list with element `potential`,
 #' they are used. Otherwise they are obtained by solving `problem`, which costs
 #' a second solve. Either way they are verified, not trusted: an arc priced
 #' below the tolerance makes the verification fail rather than pass.
@@ -335,13 +335,13 @@ print.couplr_flow_problem <- function(x, ...) {
 #' Optimal potentials are shared by all optimal solutions of a linear program,
 #' so a flow from one solver can be certified against potentials from another.
 #'
-#' @param x A `flow_solve_result`, or a numeric vector giving the flow on each
-#'   arc in the order the arcs are listed. For `print()`, the
+#' @param x A numeric vector giving the flow on each arc in the order the arcs
+#'   are listed, or a list with element `flow` and, optionally, `potential`
+#'   and `problem`. For `print()`, the
 #'   `flow_certificate` `verify_flow()` returns.
-#' @param problem The flow problem the flow belongs to: a `couplr_flow_problem`
-#'   or a list with elements `n_nodes`, `supply` and `arcs`, where `arcs` is a
-#'   data frame with columns `tail`, `head`, `lower`, `upper` and `cost` and
-#'   node ids run from 1. Required unless `x` already carries one.
+#' @param problem The flow problem the flow belongs to: a list with elements
+#'   `n_nodes`, `supply` and `arcs`, where `arcs` is a data frame with columns
+#'   `tail`, `head`, `lower`, `upper` and `cost` and node ids run from 1. Required unless `x` already carries one.
 #' @param potential Optional numeric vector of node potentials, one per node.
 #'   Overrides any potentials on `x`. It may also be a matrix with one row per
 #'   node, as `exact_potential` is, in which case each potential is the exact

@@ -6,7 +6,10 @@
 \alias{plot.matching_result}
 \alias{autoplot.matching_result}
 \alias{glance.couplr_result}
-\alias{tidy.couplr_result}
+\alias{tidy.matching_result}
+\alias{tidy.full_matching_result}
+\alias{tidy.cem_result}
+\alias{tidy.subclass_result}
 \alias{as.data.frame.couplr_result}
 \alias{print.couplr_result}
 \alias{summary.couplr_result}
@@ -18,7 +21,13 @@
 
 \method{glance}{couplr_result}(x, ...)
 
-\method{tidy}{couplr_result}(x, ...)
+\method{tidy}{matching_result}(x, ...)
+
+\method{tidy}{full_matching_result}(x, ...)
+
+\method{tidy}{cem_result}(x, ...)
+
+\method{tidy}{subclass_result}(x, ...)
 
 \method{as.data.frame}{couplr_result}(x, row.names = NULL, optional = FALSE, ...)
 
@@ -50,15 +59,22 @@ and \code{n_rounds}, \code{candidate_edges} and
 return the matched units.
 }
 \description{
-Every matching function returns an object inheriting from class
-\code{"couplr_result"}:\tabular{lll}{
-   Function \tab Class \tab Matched units \cr
-   \code{\link[=match_couples]{match_couples()}}, \code{\link[=cardinality_match]{cardinality_match()}} \tab \code{"matching_result"} \tab pairs \cr
-   \code{\link[=full_match]{full_match()}} \tab \code{"full_matching_result"} \tab groups \cr
-   \code{\link[=cem_match]{cem_match()}} \tab \code{"cem_result"} \tab strata \cr
-   \code{\link[=subclass_match]{subclass_match()}} \tab \code{"subclass_result"} \tab subclasses \cr
+Every matching function returns an object of one of four classes, each a
+subclass of \code{"couplr_result"}:\tabular{llll}{
+   Function \tab Class \tab Matched units \tab Methods of the class itself \cr
+   \code{\link[=match_couples]{match_couples()}}, \code{\link[=cardinality_match]{cardinality_match()}} \tab \code{"matching_result"} \tab pairs \tab \code{tidy()}, \code{plot()}, \code{autoplot()}, \code{\link[=balance_diagnostics]{balance_diagnostics()}}, \code{\link[=join_matched]{join_matched()}}, \code{\link[=match_data]{match_data()}} \cr
+   \code{\link[=full_match]{full_match()}} \tab \code{"full_matching_result"} \tab groups \tab \code{tidy()}, \code{\link[=balance_diagnostics]{balance_diagnostics()}}, \code{\link[=join_matched]{join_matched()}}, \code{\link[=match_data]{match_data()}} \cr
+   \code{\link[=cem_match]{cem_match()}} \tab \code{"cem_result"} \tab strata \tab \code{tidy()}, \code{\link[=balance_diagnostics]{balance_diagnostics()}}, \code{\link[=join_matched]{join_matched()}}, \code{\link[=match_data]{match_data()}} \cr
+   \code{\link[=subclass_match]{subclass_match()}} \tab \code{"subclass_result"} \tab subclasses \tab \code{tidy()}, \code{\link[=balance_diagnostics]{balance_diagnostics()}}, \code{\link[=join_matched]{join_matched()}}, \code{\link[=match_data]{match_data()}}, \code{cobalt::bal.tab()} \cr
 }
 
+
+\code{"couplr_result"} is a virtual class: no function returns an object of this
+class alone. It holds the methods the four classes share, \code{print()},
+\code{summary()}, \code{glance()}, \code{as.data.frame()}, \code{\link[=certificate]{certificate()}},
+\code{\link[=potentials]{potentials()}}, \code{\link[=unmatched_units]{unmatched_units()}}, \code{augment()} and \code{cobalt::bal.tab()},
+so \code{methods(class = "couplr_result")} lists these and
+\code{methods(class = "matching_result")} the methods in the last column above.
 
 \code{print()} gives a short overview and \code{summary()} the full report: the
 distribution of pair distances, the certificate conditions, the column

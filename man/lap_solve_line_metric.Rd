@@ -34,7 +34,7 @@ A list with components:
 \item \code{total_cost}: Total cost of the assignment
 }
 
-\code{summary()} returns a \code{summary.assignment_result} with the objective
+\code{summary()} returns a \code{summary.lap_line_metric_result} with the objective
 and the complete row-to-column assignment table.
 }
 \description{

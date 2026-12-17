@@ -29,7 +29,7 @@ test_that("block preparation has its own summary contract", {
 test_that("specialized assignment summaries preserve objectives and every row", {
   line <- lap_solve_line_metric(1:14, seq(1.25, 14.25))
   detail <- summary(line)
-  expect_s3_class(detail, "summary.assignment_result")
+  expect_s3_class(detail, "summary.lap_line_metric_result")
   expect_equal(unname(detail$objective), line$total_cost)
   expect_identical(detail$assignments$column, line$match)
   expect_equal(detail$assignments$row, seq_along(line$match))

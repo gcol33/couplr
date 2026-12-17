@@ -19,14 +19,14 @@ verify_flow(
 \method{summary}{flow_certificate}(object, ...)
 }
 \arguments{
-\item{x}{A \code{flow_solve_result}, or a numeric vector giving the flow on each
-arc in the order the arcs are listed. For \code{print()}, the
+\item{x}{A numeric vector giving the flow on each arc in the order the arcs
+are listed, or a list with element \code{flow} and, optionally, \code{potential}
+and \code{problem}. For \code{print()}, the
 \code{flow_certificate} \code{verify_flow()} returns.}
 
-\item{problem}{The flow problem the flow belongs to: a \code{couplr_flow_problem}
-or a list with elements \code{n_nodes}, \code{supply} and \code{arcs}, where \code{arcs} is a
-data frame with columns \code{tail}, \code{head}, \code{lower}, \code{upper} and \code{cost} and
-node ids run from 1. Required unless \code{x} already carries one.}
+\item{problem}{The flow problem the flow belongs to: a list with elements
+\code{n_nodes}, \code{supply} and \code{arcs}, where \code{arcs} is a data frame with columns
+\code{tail}, \code{head}, \code{lower}, \code{upper} and \code{cost} and node ids run from 1. Required unless \code{x} already carries one.}
 
 \item{potential}{Optional numeric vector of node potentials, one per node.
 Overrides any potentials on \code{x}. It may also be a matrix with one row per
@@ -138,7 +138,7 @@ an absolute 1e-9. The scale never falls below 1, so a problem whose costs and
 potentials are of order 1 is checked against \code{tol} itself. The widest
 tolerance any comparison used is reported as \code{dual_tolerance}.
 
-The check needs potentials. If \code{x} carries them, as a solve result does,
+The check needs potentials. If \code{x} is a list with element \code{potential},
 they are used. Otherwise they are obtained by solving \code{problem}, which costs
 a second solve. Either way they are verified, not trusted: an arc priced
 below the tolerance makes the verification fail rather than pass.

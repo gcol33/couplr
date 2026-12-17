@@ -151,3 +151,11 @@ test_that("certificate print is shorter than its summary", {
   expect_true(g$certified)
   expect_identical(g$arithmetic, cert$arithmetic)
 })
+
+test_that("each matching class has its own table of matched units", {
+  for (cls in c("matching_result", "full_matching_result", "cem_result",
+               "subclass_result")) {
+    expect_false(is.null(getS3method("tidy", cls, optional = TRUE)), label = cls)
+  }
+  expect_null(getS3method("tidy", "couplr_result", optional = TRUE))
+})

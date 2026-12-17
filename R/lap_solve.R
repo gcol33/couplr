@@ -876,7 +876,7 @@ print.summary.lap_solve_result <- function(x, ...) {
 #'   - `match`: Integer vector of length n with 1-based column indices
 #'   - `total_cost`: Total cost of the assignment
 #'
-#'   `summary()` returns a `summary.assignment_result` with the objective
+#'   `summary()` returns a `summary.lap_line_metric_result` with the objective
 #'   and the complete row-to-column assignment table.
 #'
 #' @examples
@@ -970,11 +970,22 @@ summary.lap_line_metric_result <- function(object, ...) {
                              column = object$match),
     objective = stats::setNames(objective, objective_label),
     status = object[["status"]]
-  ), class = "summary.assignment_result")
+  ), class = paste0("summary.", class(object)[[1L]]))
 }
 
+#' @method print summary.lap_line_metric_result
 #' @export
-print.summary.assignment_result <- function(x, ...) {
+print.summary.lap_line_metric_result <- function(x, ...) {
+  .print_assignment_summary(x)
+}
+
+#' @method print summary.bottleneck_result
+#' @export
+print.summary.bottleneck_result <- function(x, ...) {
+  .print_assignment_summary(x)
+}
+
+.print_assignment_summary <- function(x) {
   cat(x$title, "\n", sep = "")
   cat(names(x$objective), ": ", format(x$objective), "\n", sep = "")
   if (!is.null(x$status)) cat("Status:", x$status, "\n")
@@ -1005,7 +1016,7 @@ print.summary.assignment_result <- function(x, ...) {
 #'     \item `bottleneck` - numeric scalar, the bottleneck (max/min edge) value
 #'     \item `status` - character scalar, e.g. `"optimal"`
 #'   }
-#'   `summary()` returns a `summary.assignment_result` with the bottleneck
+#'   `summary()` returns a `summary.bottleneck_result` with the bottleneck
 #'   value, status, and complete row-to-column assignment table.
 #'
 #' @details

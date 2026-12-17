@@ -96,7 +96,7 @@ test_that("the print method reports the shape of the network", {
 test_that("solving returns the flow, the potentials and a status from the vocabulary", {
   solved <- couplr:::.flow_solve(flow_fixture())
 
-  expect_s3_class(solved, "flow_solve_result")
+  expect_type(solved, "list")
   expect_identical(solved$status, "optimal")
   expect_true(solved$status %in% solver_status_values())
   expect_equal(solved$flow, FLOW_OPTIMUM)

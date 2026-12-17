@@ -28,7 +28,7 @@ assigned column for each row (1-based indexing)
 \item \code{bottleneck} - numeric scalar, the bottleneck (max/min edge) value
 \item \code{status} - character scalar, e.g. \code{"optimal"}
 }
-\code{summary()} returns a \code{summary.assignment_result} with the bottleneck
+\code{summary()} returns a \code{summary.bottleneck_result} with the bottleneck
 value, status, and complete row-to-column assignment table.
 }
 \description{

@@ -3,26 +3,34 @@
 # ==============================================================================
 # match_couples() and cardinality_match() return a "matching_result",
 # full_match() a "full_matching_result", cem_match() a "cem_result" and
-# subclass_match() a "subclass_result". All four inherit from "couplr_result",
-# which carries the methods they share: print() for a short overview,
-# summary() for the full report, glance() for one row of headline numbers,
-# tidy() and as.data.frame() for the matched units, and the accessors
-# certificate(), potentials() and unmatched_units(). A subclass adds a method only
-# where its behaviour differs (balance_diagnostics(), match_data(), plot()).
+# subclass_match() a "subclass_result". All four inherit from the virtual class
+# "couplr_result", which carries the methods they share: print() for a short
+# overview, summary() for the full report, glance() for one row of headline
+# numbers, as.data.frame() for the matched units, and the accessors
+# certificate(), potentials() and unmatched_units(). A subclass adds a method
+# where its behaviour differs: tidy() returns its own table of matched units,
+# and balance_diagnostics(), join_matched(), match_data() and plot() read it.
 # ==============================================================================
 
 #' Matching Results
 #'
 #' @description
-#' Every matching function returns an object inheriting from class
-#' `"couplr_result"`:
+#' Every matching function returns an object of one of four classes, each a
+#' subclass of `"couplr_result"`:
 #'
-#' | Function | Class | Matched units |
-#' |---|---|---|
-#' | [match_couples()], [cardinality_match()] | `"matching_result"` | pairs |
-#' | [full_match()] | `"full_matching_result"` | groups |
-#' | [cem_match()] | `"cem_result"` | strata |
-#' | [subclass_match()] | `"subclass_result"` | subclasses |
+#' | Function | Class | Matched units | Methods of the class itself |
+#' |---|---|---|---|
+#' | [match_couples()], [cardinality_match()] | `"matching_result"` | pairs | `tidy()`, `plot()`, `autoplot()`, [balance_diagnostics()], [join_matched()], [match_data()] |
+#' | [full_match()] | `"full_matching_result"` | groups | `tidy()`, [balance_diagnostics()], [join_matched()], [match_data()] |
+#' | [cem_match()] | `"cem_result"` | strata | `tidy()`, [balance_diagnostics()], [join_matched()], [match_data()] |
+#' | [subclass_match()] | `"subclass_result"` | subclasses | `tidy()`, [balance_diagnostics()], [join_matched()], [match_data()], `cobalt::bal.tab()` |
+#'
+#' `"couplr_result"` is a virtual class: no function returns an object of this
+#' class alone. It holds the methods the four classes share, `print()`,
+#' `summary()`, `glance()`, `as.data.frame()`, [certificate()],
+#' [potentials()], [unmatched_units()], `augment()` and `cobalt::bal.tab()`,
+#' so `methods(class = "couplr_result")` lists these and
+#' `methods(class = "matching_result")` the methods in the last column above.
 #'
 #' `print()` gives a short overview and `summary()` the full report: the
 #' distribution of pair distances, the certificate conditions, the column
@@ -183,7 +191,7 @@ unmatched_units.couplr_result <- function(x, ...) {
   if (!is.null(x[["unmatched"]])) {
     return(x[["unmatched"]])
   }
-  units <- .result_units(x)
+  units <- tidy(x)
   if (is.null(units) || is.null(units$side)) {
     return(NULL)
   }
@@ -273,20 +281,11 @@ certificate.couplr_path <- function(x, ...) x[["certificate"]]
   "one-to-one"
 }
 
-# The matched units of a result, one row per pair or per unit.
-.result_units <- function(x) {
-  if (inherits(x, "full_matching_result")) return(x$groups)
-  if (inherits(x, "cem_result") || inherits(x, "subclass_result")) {
-    return(x$matched)
-  }
-  x$pairs
-}
-
 # Unit counts on each side. A pair table counts matched units by distinct id; a
 # unit table by weight.
 .unit_counts <- function(x) {
   info <- x$info
-  units <- .result_units(x)
+  units <- tidy(x)
   if (inherits(x, "matching_result")) {
     n_ml <- length(unique(units$left_id))
     n_mr <- length(unique(units$right_id))
@@ -367,16 +366,32 @@ glance.couplr_result <- function(x, ...) {
   tibble::as_tibble(out)
 }
 
+# The matched units are what differs between the designs: pairs for a
+# one-to-one or k-to-one matching, groups for full matching, matched units with
+# their stratum or subclass for the stratifying designs.
+
 #' @rdname couplr_result
 #' @importFrom generics tidy
 #' @export
-tidy.couplr_result <- function(x, ...) tibble::as_tibble(.result_units(x))
+tidy.matching_result <- function(x, ...) tibble::as_tibble(x$pairs)
+
+#' @rdname couplr_result
+#' @export
+tidy.full_matching_result <- function(x, ...) tibble::as_tibble(x$groups)
+
+#' @rdname couplr_result
+#' @export
+tidy.cem_result <- function(x, ...) tibble::as_tibble(x$matched)
+
+#' @rdname couplr_result
+#' @export
+tidy.subclass_result <- function(x, ...) tibble::as_tibble(x$matched)
 
 #' @rdname couplr_result
 #' @export
 as.data.frame.couplr_result <- function(x, row.names = NULL, optional = FALSE,
                                         ...) {
-  as.data.frame(.result_units(x))
+  as.data.frame(tidy(x))
 }
 
 .fmt_count <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
@@ -429,7 +444,7 @@ print.couplr_result <- function(x, ...) {
 #' @rdname couplr_result
 #' @export
 summary.couplr_result <- function(object, ...) {
-  units <- .result_units(object)
+  units <- tidy(object)
   distance <- units[["distance"]]
   out <- list(
     glance = glance(object),

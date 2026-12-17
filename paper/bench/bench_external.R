@@ -204,5 +204,7 @@ env <- c(
   sprintf("platform   %s", R.version$platform),
   vapply(c("couplr", "clue", "lpSolve", "optmatch", "MatchIt"),
          function(p) sprintf("%-10s %s", p, packageVersion(p)), ""),
-  sprintf("scipy      %s", system2("python3", c("-c", shQuote("import scipy; print(scipy.__version__)")), stdout = TRUE)))
+  sprintf("scipy      %s", if (scipy_found) system2(python_cmd(), c("-c",
+    shQuote("import scipy; print(scipy.__version__)")), stdout = TRUE) else
+    "not installed"))
 writeLines(env, file.path(out_dir, "external-ENVIRONMENT.txt"))

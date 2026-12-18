@@ -1,8 +1,8 @@
 "stage","study","couplr","seconds","status"
-"external","full","2.1.1",458.7,0
-"scaling","full","2.1.1",9400.9,0
-"implicit","full","2.1.1",407.1,0
-"memory","full","2.1.1",717.2,0
-"implicit_grid","full","2.1.1",17003.9,0
-"path","full","2.1.1",256.6,0
-"regimes","full","2.1.1",9114.9,0
+"external","full","2.1.2",458.7,0
+"scaling","full","2.1.2",9400.9,0
+"implicit","full","2.1.2",407.1,0
+"memory","full","2.1.2",717.2,0
+"implicit_grid","full","2.1.2",17003.9,0
+"path","full","2.1.2",256.6,0
+"regimes","full","2.1.2",9114.9,0

@@ -45,8 +45,7 @@ months: 8".
   1 NOTE (as above), tests FAIL 0 | PASS 10285.
 * win-builder: R 4.6.2, check time 317 s: Status 1 NOTE (as above), tests
   FAIL 0 | PASS 10285.
-* R-hub (2026-12-17, 2.1.1, whose code differs only in
-  `src/select/select_bb.h`): clang-asan and clang-ubsan Status OK with no
+* R-hub (2026-12-18, 2.1.2): clang-asan and clang-ubsan Status OK with no
   sanitizer reports; valgrind Status OK, 0 errors, no definitely or possibly
   lost memory; gcc-asan tests OK with no sanitizer reports.
 

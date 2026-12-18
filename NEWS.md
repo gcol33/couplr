@@ -1,4 +1,4 @@
-# couplr (development version)
+# couplr 2.1.2
 
 * `cardinality_match()` finishes the branch-and-bound node in progress when
   the search reaches `node_limit`; since 2.1.0 a node that was still adding

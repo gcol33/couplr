@@ -1,3 +1,27 @@
+# couplr (development version)
+
+* `balance_diagnostics()` reads the pairs of a `match_couples()` result by
+  their id columns. A blocked result, whose pairs lead with `block_id`, came
+  back with every statistic `NA` and wrong unmatched counts, and a pair whose
+  right id was `0`, negative, or a string sorting below `"0"` was left out.
+* `lap_solve()` and `lap_solve_kbest()` on a data frame never assign a pair
+  the data does not list. With a numeric `forbidden` sentinel an absent pair
+  was given the sentinel as its cost, and a listed pair at the sentinel was
+  not masked. A missing `source` or `target` id is named in the error.
+* `weights` given as a named numeric vector are read by name in
+  `match_couples()`, `full_match()`, `cardinality_match()`, `match_path()` and
+  `compute_distances()`. They were applied by position, so names in another
+  order than `vars` weighted the wrong variables.
+* `match_couples()` with `block_id` leaves a unit whose block is `NA`
+  unmatched, as matching from a distance object does. It stopped with an
+  error about missing values in the matching variables.
+* `match_data()` and `balance_diagnostics()` work on a `subclass_match()`
+  result whose data has no `id` column; the first stopped and the second
+  returned `NA` for every statistic.
+* `verify_assignment()` accepts the tidy result of `lap_solve()`.
+* `ps_match()` and `subclass_match()` name the missing propensity scores when
+  a covariate is `NA`.
+
 # couplr 2.1.2
 
 * `cardinality_match()` finishes the branch-and-bound node in progress when

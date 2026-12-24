@@ -26,7 +26,10 @@ lap_solve_kbest(
 is_lap_solve_kbest_result(x)
 }
 \arguments{
-\item{x}{Object to test}
+\item{x}{Cost matrix, data frame, or tibble. If a data frame/tibble,
+must include columns specified by \code{source}, \code{target}, and \code{cost}, with
+one cost per (source, target) pair. For \code{is_lap_solve_kbest_result()}
+the object to test, and for the methods a \code{lap_solve_kbest_result}.}
 
 \item{k}{Number of best solutions to return (default: 3)}
 

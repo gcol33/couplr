@@ -15,4 +15,9 @@ The long-format door of \code{lap_solve()} and \code{lap_solve_kbest()}. Cells n
 names are \code{forbidden}, which is what makes an absent pair an absent edge
 rather than a zero-cost one.
 }
+\details{
+A (source, target) pair is one cell and has one cost. Rows that repeat a
+pair with the same cost are read once; rows that give a pair different
+costs are an error, since no rule says which of them is the pair's cost.
+}
 \keyword{internal}

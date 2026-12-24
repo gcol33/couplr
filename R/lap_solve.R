@@ -572,7 +572,9 @@ assignment <- function(cost, maximize = FALSE,
 #' NA/Inf masking, and data frame inputs.
 #'
 #' @param x Cost matrix, data frame, or tibble. If a data frame/tibble,
-#'   must include columns specified by `source`, `target`, and `cost`.
+#'   must include columns specified by `source`, `target`, and `cost`, with
+#'   one cost per (source, target) pair: rows that give a pair different costs
+#'   are an error, and a pair no row lists cannot be assigned.
 #' @param source Column name for source/row indices (if `x` is a data frame)
 #' @param target Column name for target/column indices (if `x` is a data frame)
 #' @param cost Column name for costs (if `x` is a data frame)

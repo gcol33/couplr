@@ -15,7 +15,9 @@
 #' Solve many independent assignment problems at once. Supports lists of matrices,
 #' 3D arrays, or grouped data frames. Optional parallel execution via `n_threads`.
 #'
-#' @param x One of: List of cost matrices, 3D array, or grouped data frame
+#' @param x One of: List of cost matrices, 3D array, or grouped data frame.
+#'   For `is_lap_solve_batch_result()` the object to test, and for the
+#'   methods a `lap_solve_batch_result`.
 #' @param source Column name for source indices (if `x` is a grouped data frame)
 #' @param target Column name for target indices (if `x` is a grouped data frame)
 #' @param cost Column name for costs (if `x` is a grouped data frame)
@@ -285,7 +287,6 @@ lap_solve_batch_grouped <- function(df, source_col, target_col, cost_col,
 }
 
 #' @rdname lap_solve_batch
-#' @param x A `lap_solve_batch_result` object.
 #' @param ... Additional arguments passed to `print()`. Currently ignored.
 #'
 #' @export

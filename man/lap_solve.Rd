@@ -16,7 +16,9 @@ lap_solve(
 }
 \arguments{
 \item{x}{Cost matrix, data frame, or tibble. If a data frame/tibble,
-must include columns specified by \code{source}, \code{target}, and \code{cost}.}
+must include columns specified by \code{source}, \code{target}, and \code{cost}, with
+one cost per (source, target) pair: rows that give a pair different costs
+are an error, and a pair no row lists cannot be assigned.}
 
 \item{source}{Column name for source/row indices (if \code{x} is a data frame)}
 

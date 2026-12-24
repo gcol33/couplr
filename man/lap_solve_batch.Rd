@@ -25,7 +25,9 @@ lap_solve_batch(
 is_lap_solve_batch_result(x)
 }
 \arguments{
-\item{x}{Object to test}
+\item{x}{One of: List of cost matrices, 3D array, or grouped data frame.
+For \code{is_lap_solve_batch_result()} the object to test, and for the
+methods a \code{lap_solve_batch_result}.}
 
 \item{source}{Column name for source indices (if \code{x} is a grouped data frame)}
 

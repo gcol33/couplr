@@ -52,14 +52,12 @@ is_lap_solve_result <- function(x) {
 }
 
 #' @rdname lap_solve_batch
-#' @param x Object to test
 #' @export
 is_lap_solve_batch_result <- function(x) {
   inherits(x, "lap_solve_batch_result")
 }
 
 #' @rdname lap_solve_kbest
-#' @param x Object to test
 #' @export
 is_lap_solve_kbest_result <- function(x) {
   inherits(x, "lap_solve_kbest_result")
@@ -228,6 +226,10 @@ mask_forbidden <- function(cost_matrix, forbidden = NA) {
 #' names are `forbidden`, which is what makes an absent pair an absent edge
 #' rather than a zero-cost one.
 #'
+#' A (source, target) pair is one cell and has one cost. Rows that repeat a
+#' pair with the same cost are read once; rows that give a pair different
+#' costs are an error, since no rule says which of them is the pair's cost.
+#'
 #' @return List with the matrix and the source / target level vectors its row
 #'   and column indices stand for.
 #' @keywords internal
@@ -243,6 +245,8 @@ long_to_cost_matrix <- function(source_vals, target_vals, cost_vals,
 
   row_idx <- match(source_vals, unique_sources)
   col_idx <- match(target_vals, unique_targets)
+  .check_one_cost_per_pair(row_idx, col_idx, cost_vals,
+                           unique_sources, unique_targets)
 
   # Absent pairs are NA, which every solver reads as no edge. Filling them with
   # a numeric `forbidden` sentinel would hand the solver that number as a cost.
@@ -255,4 +259,32 @@ long_to_cost_matrix <- function(source_vals, target_vals, cost_vals,
   list(cost_matrix = cost_matrix,
        sources = unique_sources,
        targets = unique_targets)
+}
+
+# Stops when two rows of long-format input give one (source, target) pair
+# different costs. Identical repeats pass: they describe the same cell.
+.check_one_cost_per_pair <- function(row_idx, col_idx, cost_vals,
+                                     sources, targets) {
+  cell <- (col_idx - 1) * length(sources) + row_idx
+  if (!anyDuplicated(cell)) return(invisible(NULL))
+
+  first <- match(cell, cell)
+  same <- (is.na(cost_vals) & is.na(cost_vals[first])) |
+    (!is.na(cost_vals) & !is.na(cost_vals[first]) &
+       cost_vals == cost_vals[first])
+  conflict <- unique(cell[!same])
+  if (!length(conflict)) return(invisible(NULL))
+
+  shown <- utils::head(conflict, 5L)
+  at <- match(shown, cell)
+  described <- paste0("(", sources[row_idx[at]], ", ", targets[col_idx[at]],
+                      ")", collapse = ", ")
+  if (length(conflict) > 5L) {
+    described <- paste0(described, ", ... (", length(conflict), " in total)")
+  }
+  stop(sprintf(
+    paste0("%d (source, target) pair(s) are listed more than once with ",
+           "different costs: %s. Each pair needs one cost; aggregate the ",
+           "repeated rows first, for example to their minimum."),
+    length(conflict), described), call. = FALSE)
 }

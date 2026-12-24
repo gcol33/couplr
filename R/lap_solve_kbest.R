@@ -4,7 +4,9 @@
 #' Useful for exploring alternative optimal solutions or finding robust assignments.
 #'
 #' @param x Cost matrix, data frame, or tibble. If a data frame/tibble,
-#'   must include columns specified by `source`, `target`, and `cost`.
+#'   must include columns specified by `source`, `target`, and `cost`, with
+#'   one cost per (source, target) pair. For `is_lap_solve_kbest_result()`
+#'   the object to test, and for the methods a `lap_solve_kbest_result`.
 #' @param k Number of best solutions to return (default: 3)
 #' @param source Column name for source/row indices (if `x` is a data frame)
 #' @param target Column name for target/column indices (if `x` is a data frame)
@@ -148,7 +150,6 @@ lap_solve_kbest_df <- function(df, k, source_col, target_col, cost_col,
 }
 
 #' @rdname lap_solve_kbest
-#' @param x A `lap_solve_kbest_result`.
 #' @param ... Additional arguments passed to `print()`. Ignored.
 #' @export
 #' @method print lap_solve_kbest_result

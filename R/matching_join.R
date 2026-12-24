@@ -15,7 +15,11 @@
 #' @param left_id Name of the ID column in left dataset (default: "id")
 #' @param right_id Name of the ID column in right dataset (default: "id")
 #' @param suffix Character vector of length 2 specifying suffixes for
-#'   left and right variables (default: c("_left", "_right"))
+#'   left and right variables (default: c("_left", "_right")). The suffixed
+#'   names have to differ from each other and from the pair columns
+#'   (\code{pair_id}, \code{left_id}, \code{right_id}, \code{distance},
+#'   \code{block_id} and the difference columns), otherwise the call stops
+#'   and names the columns that would collide.
 #' @param include_distance Include the matching distance in output (default: TRUE)
 #' @param include_pair_id Include pair_id column (default: TRUE)
 #' @param include_block_id Include block_id if blocking was used (default: TRUE)
@@ -114,7 +118,7 @@ join_matched.matching_result <- function(result,
     stop("right_id column '", right_id, "' not found in right dataset")
   }
 
-  if (length(suffix) != 2) {
+  if (!is.character(suffix) || length(suffix) != 2 || anyNA(suffix)) {
     stop("suffix must be a character vector of length 2")
   }
 
@@ -152,6 +156,11 @@ join_matched.matching_result <- function(result,
     matched$pair_id <- NULL
   }
 
+  # Pair columns that were not asked for leave before the join, so that the
+  # names checked below are the ones the output carries.
+  if (!include_distance) matched$distance <- NULL
+  if (!include_block_id) matched$block_id <- NULL
+
   # Prepare left dataset for joining
   left_join_data <- left[, c(left_id, left_vars), drop = FALSE]
 
@@ -170,42 +179,13 @@ join_matched.matching_result <- function(result,
   left_join_data[[left_id]] <- as.character(left_key)
   right_join_data[[right_id]] <- as.character(right_key)
 
-  # Identify overlapping variable names (excluding IDs)
-  overlap <- intersect(left_vars, right_vars)
-
-  # Rename overlapping variables in left
-  if (length(overlap) > 0) {
-    for (var in overlap) {
-      old_name <- var
-      new_name <- paste0(var, suffix[1])
-      names(left_join_data)[names(left_join_data) == old_name] <- new_name
-    }
-  }
-
-  # Rename overlapping variables in right
-  if (length(overlap) > 0) {
-    for (var in overlap) {
-      old_name <- var
-      new_name <- paste0(var, suffix[2])
-      names(right_join_data)[names(right_join_data) == old_name] <- new_name
-    }
-  }
-
-  # Rename non-overlapping variables in left (add suffix to all)
-  non_overlap_left <- setdiff(left_vars, overlap)
-  for (var in non_overlap_left) {
-    old_name <- var
-    new_name <- paste0(var, suffix[1])
-    names(left_join_data)[names(left_join_data) == old_name] <- new_name
-  }
-
-  # Rename non-overlapping variables in right (add suffix to all)
-  non_overlap_right <- setdiff(right_vars, overlap)
-  for (var in non_overlap_right) {
-    old_name <- var
-    new_name <- paste0(var, suffix[2])
-    names(right_join_data)[names(right_join_data) == old_name] <- new_name
-  }
+  # Every data column takes its side's suffix. The output then holds the pair
+  # columns and both sets of data columns under one name each.
+  left_names <- paste0(left_vars, suffix[1])
+  right_names <- paste0(right_vars, suffix[2])
+  .check_joined_names(names(matched), left_names, right_names)
+  names(left_join_data) <- c(left_id, left_names)
+  names(right_join_data) <- c(right_id, right_names)
 
   # Join with left data
   matched <- dplyr::left_join(
@@ -226,16 +206,6 @@ join_matched.matching_result <- function(result,
   # value out of that column rather than parsing the string.
   matched$left_id <- left_key[match(matched$left_id, as.character(left_key))]
   matched$right_id <- right_key[match(matched$right_id, as.character(right_key))]
-
-  # Remove distance if not requested
-  if (!include_distance && "distance" %in% names(matched)) {
-    matched$distance <- NULL
-  }
-
-  # Remove block_id if not requested or not present
-  if (!include_block_id && "block_id" %in% names(matched)) {
-    matched$block_id <- NULL
-  }
 
   # Reorder columns for better readability
   # Priority: pair_id, left_id, right_id, distance, block_id, then variables
@@ -258,6 +228,24 @@ join_matched.matching_result <- function(result,
   matched <- matched[, col_order, drop = FALSE]
 
   dplyr::as_tibble(matched)
+}
+
+
+# Stops when the joined table would hold one name twice: a left and a right
+# data column that the suffixes do not tell apart, or a data column that takes
+# the name of a pair column.
+.check_joined_names <- function(pair_names, left_names, right_names) {
+  all_names <- c(pair_names, left_names, right_names)
+  clash <- unique(all_names[duplicated(all_names)])
+  if (length(clash) > 0) {
+    stop(sprintf(
+      paste0("The joined table would hold %d column name(s) twice: %s. Choose ",
+             "a `suffix` that keeps the left and right data columns apart ",
+             "from each other and from the pair columns (%s)."),
+      length(clash), paste(clash, collapse = ", "),
+      paste(pair_names, collapse = ", ")), call. = FALSE)
+  }
+  invisible(NULL)
 }
 
 

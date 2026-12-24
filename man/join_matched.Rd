@@ -55,7 +55,11 @@ If NULL (default), includes all variables except the ID column.}
 \item{right_id}{Name of the ID column in right dataset (default: "id")}
 
 \item{suffix}{Character vector of length 2 specifying suffixes for
-left and right variables (default: c("_left", "_right"))}
+left and right variables (default: c("_left", "_right")). The suffixed
+names have to differ from each other and from the pair columns
+(\code{pair_id}, \code{left_id}, \code{right_id}, \code{distance},
+\code{block_id} and the difference columns), otherwise the call stops
+and names the columns that would collide.}
 
 \item{include_distance}{Include the matching distance in output (default: TRUE)}
 

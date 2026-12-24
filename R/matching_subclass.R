@@ -258,7 +258,14 @@ subclass_match <- function(formula = NULL,
                "Pass the data subclass_match() was run on."),
         nrow(data), nrow(result$matched)), call. = FALSE)
     }
-    data$id <- .subclass_unit_ids(data)
+    row_ids <- .subclass_unit_ids(data)
+    if (!identical(as.character(result$matched$id), row_ids)) {
+      stop(paste0("data has no 'id' column, so its units are keyed by row ",
+                  "number, but the subclassification recorded its units under ",
+                  "an 'id' column. Pass the data subclass_match() was run on."),
+           call. = FALSE)
+    }
+    data$id <- row_ids
   }
   data
 }

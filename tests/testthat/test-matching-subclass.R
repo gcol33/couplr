@@ -204,6 +204,16 @@ test_that("a subclass result reads back against data without an id column", {
   expect_error(match_data(by_row, data = no_id[-1, ]), "keyed by row number")
   expect_error(balance_diagnostics(by_row, data = no_id[-1, ]),
                "keyed by row number")
+
+  # A result recorded under an id column is not read by row number: the ids
+  # 1..n in another order would pair each unit with another unit's row.
+  shuffled <- data
+  shuffled$id <- sample(n)
+  by_id <- subclass_match(treatment ~ age + inc, shuffled, "treatment",
+                          n_subclasses = 3)
+  expect_error(match_data(by_id, data = no_id), "recorded its units under")
+  expect_error(balance_diagnostics(by_id, data = no_id),
+               "recorded its units under")
 })
 
 test_that("a missing covariate is named when the propensity score is NA", {

@@ -125,13 +125,14 @@ subclass_match <- function(formula = NULL,
                  length(ps), nrow(data)), call. = FALSE)
   }
 
+  .check_propensity_scores(ps)
+
   # Clip extreme values
   ps <- pmax(ps, 1e-8)
   ps <- pmin(ps, 1 - 1e-8)
 
   # --- Detect ID column ---
-  id_col <- if ("id" %in% names(data)) "id" else NULL
-  ids <- if (!is.null(id_col)) as.character(data[[id_col]]) else as.character(seq_len(nrow(data)))
+  ids <- .subclass_unit_ids(data)
 
   # --- Create subclasses based on PS quantiles ---
   # Use quantiles of the full PS distribution
@@ -234,3 +235,42 @@ subclass_match <- function(formula = NULL,
 }
 
 
+
+# The id a subclassified unit is recorded under: the `id` column when the data
+# has one, the row number otherwise. subclass_match() writes these ids and the
+# verbs that read its result back against the data key on the same rule.
+.subclass_unit_ids <- function(data) {
+  if ("id" %in% names(data)) {
+    as.character(data[["id"]])
+  } else {
+    as.character(seq_len(nrow(data)))
+  }
+}
+
+# `data` keyed for a subclass result. Data without an `id` column was keyed by
+# row number, which only refers to the same units in the same data.
+.subclass_keyed_data <- function(result, data) {
+  if (!"id" %in% names(data)) {
+    if (nrow(data) != nrow(result$matched)) {
+      stop(sprintf(
+        paste0("data has no 'id' column, so its units are keyed by row number, ",
+               "and it has %d rows where the subclassification was run on %d. ",
+               "Pass the data subclass_match() was run on."),
+        nrow(data), nrow(result$matched)), call. = FALSE)
+    }
+    data$id <- .subclass_unit_ids(data)
+  }
+  data
+}
+
+# A propensity score that could not be computed, usually from a missing
+# covariate, is named here rather than surfacing as a failed comparison.
+.check_propensity_scores <- function(ps) {
+  if (anyNA(ps)) {
+    stop(sprintf(
+      paste0("Propensity scores are missing (NA) for %d unit(s). Remove or ",
+             "impute missing covariates before matching."),
+      sum(is.na(ps))), call. = FALSE)
+  }
+  invisible(ps)
+}

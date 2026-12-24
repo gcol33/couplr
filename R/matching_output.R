@@ -197,6 +197,7 @@ match_data.subclass_result <- function(result, data = NULL, ...) {
   matched <- result$matched
 
   if (!is.null(data)) {
+    data <- .subclass_keyed_data(result, data)
     # Merge in original data columns
     out <- merge(data, matched[, c("id", "subclass", "ps", "weight")],
                  by = "id", all.x = FALSE)

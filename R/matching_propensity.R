@@ -98,6 +98,8 @@ ps_match <- function(formula = NULL,
   # differently ordered or subset frame) produces scores aligned to these rows.
   ps <- stats::predict(ps_model, newdata = data, type = "response")
 
+  .check_propensity_scores(ps)
+
   # Clip extreme values to avoid Inf logit
   ps <- pmax(ps, 1e-6)
   ps <- pmin(ps, 1 - 1e-6)

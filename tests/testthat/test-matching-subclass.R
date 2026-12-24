@@ -171,3 +171,50 @@ test_that("subclass_match with pre-fitted model works", {
 
   expect_s3_class(result, "subclass_result")
 })
+
+# ------------------------------------------------------------------------------
+# Data without an id column is keyed by row number in every verb
+# ------------------------------------------------------------------------------
+
+test_that("a subclass result reads back against data without an id column", {
+  set.seed(5)
+  n <- 40
+  data <- data.frame(id = sample(1000, n), age = rnorm(n, 40, 10),
+                     inc = rnorm(n, 50, 15))
+  data$treatment <- rbinom(n, 1, plogis(-1 + 0.03 * data$age))
+  no_id <- data[, setdiff(names(data), "id")]
+
+  keyed <- subclass_match(treatment ~ age + inc, data, "treatment",
+                          n_subclasses = 3)
+  by_row <- subclass_match(treatment ~ age + inc, no_id, "treatment",
+                           n_subclasses = 3)
+
+  bal_keyed <- balance_diagnostics(keyed, data = data)
+  bal_row <- balance_diagnostics(by_row, data = no_id)
+  expect_false(anyNA(bal_row$var_stats$std_diff))
+  expect_equal(bal_row$var_stats, bal_keyed$var_stats)
+
+  md <- match_data(by_row, data = no_id)
+  expect_equal(nrow(md), n)
+  rows <- as.integer(md$id)
+  expect_equal(md$age, no_id$age[rows])
+  expect_equal(md$treatment, no_id$treatment[rows])
+  expect_equal(md$weights, by_row$matched$weight[rows])
+
+  expect_error(match_data(by_row, data = no_id[-1, ]), "keyed by row number")
+  expect_error(balance_diagnostics(by_row, data = no_id[-1, ]),
+               "keyed by row number")
+})
+
+test_that("a missing covariate is named when the propensity score is NA", {
+  set.seed(5)
+  n <- 40
+  data <- data.frame(id = seq_len(n), age = rnorm(n, 40, 10))
+  data$treatment <- rbinom(n, 1, 0.5)
+  data$age[3] <- NA
+
+  expect_error(subclass_match(treatment ~ age, data, "treatment"),
+               "Propensity scores are missing")
+  expect_error(ps_match(treatment ~ age, data, "treatment"),
+               "Propensity scores are missing")
+})

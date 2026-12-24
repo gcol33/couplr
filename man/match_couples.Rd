@@ -54,7 +54,9 @@ or a custom function of the two covariate matrices, as they are after
 distances with one row per left unit. A pair for which it returns \code{NA},
 \code{NaN} or \code{Inf} is not admissible, as a pair beyond \code{max_distance} is.}
 
-\item{weights}{Optional named vector of variable weights}
+\item{weights}{Optional variable weights: a vector or list with one name
+per element, read by name (a variable it does not name keeps weight 1),
+or an unnamed vector with one weight per entry of \code{vars}, in that order.}
 
 \item{scale}{Scaling method: FALSE (none), "standardize", "range", or "robust"}
 
@@ -67,7 +69,10 @@ scaling method (default: FALSE)}
 column of both data frames: a matching variable or another one, such
 as a propensity score.}
 
-\item{block_id}{Column name containing block IDs (for stratified matching)}
+\item{block_id}{Column name containing block IDs (for stratified matching).
+Units whose block is \code{NA} stay unmatched. When no block has units on both
+sides, optimal matching stops and \code{method = "greedy"} warns and returns no
+pairs.}
 
 \item{ignore_blocks}{If TRUE, ignore block_id even if present}
 

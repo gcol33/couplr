@@ -497,3 +497,46 @@ test_that("units with a missing block id come back unmatched", {
   expect_equal(key(blocked$pairs), key(from_distance$pairs))
   expect_named(potentials(blocked)$left, as.character(left$id))
 })
+
+test_that("blocks without a unit on both sides are reported, not silent", {
+  left <- data.frame(id = 1:4, age = c(25, 30, 35, 40),
+                     g = c("a", "a", "b", "b"))
+  right <- data.frame(id = 5:8, age = c(26, 31, 36, 41),
+                      g = c("c", "c", "d", "d"))
+  left_missing <- transform(left, g = NA_character_)
+  right_shared <- transform(right, g = c("a", "a", "b", "b"))
+
+  cases <- list(
+    disjoint = list(left, right),
+    left_all_missing = list(left_missing, right_shared),
+    both_all_missing = list(left_missing, transform(right, g = NA_character_))
+  )
+  for (case in cases) {
+    expect_error(
+      match_couples(case[[1]], case[[2]], vars = "age", block_id = "g"),
+      "No valid pairs.*no block has units on both sides"
+    )
+    expect_warning(
+      result <- match_couples(case[[1]], case[[2]], vars = "age",
+                              block_id = "g", method = "greedy"),
+      "No valid pairs found because no block has units on both sides"
+    )
+    expect_equal(nrow(result$pairs), 0)
+    expect_setequal(result$unmatched$left, as.character(left$id))
+    expect_setequal(result$unmatched$right, as.character(right$id))
+  }
+
+  # The distance-object path reports the same two conditions.
+  d <- suppressMessages(
+    compute_distances(left, right, vars = "age", block_id = "g")
+  )
+  expect_error(match_couples(d), "No valid pairs")
+  expect_warning(match_couples(d, method = "greedy"), "No valid pairs")
+
+  # One shared block is enough for a result.
+  one_shared <- transform(right, g = c("a", "a", "d", "d"))
+  expect_no_warning(
+    result <- match_couples(left, one_shared, vars = "age", block_id = "g")
+  )
+  expect_equal(nrow(result$pairs), 2)
+})

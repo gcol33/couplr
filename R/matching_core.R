@@ -375,7 +375,7 @@
   matched_rows <- as.integer(raw$block$row[placed])
   matched_cols <- as.integer(raw$block$col[placed])
   if (!length(matched_rows)) {
-    warning("No valid pairs found after applying constraints", call. = FALSE)
+    signal_no_valid_pairs(strict = FALSE)
   }
 
   result <- list(
@@ -546,11 +546,7 @@
 
   # Check for valid pairs
   if (!has_valid_pairs(cost_matrix)) {
-    if (strict_no_pairs) {
-      err_no_valid_pairs("No valid pairs after applying constraints")
-    } else {
-      warning("No valid pairs found after applying constraints", call. = FALSE)
-    }
+    signal_no_valid_pairs(strict_no_pairs)
 
     return(list(
       pairs = tibble::tibble(
@@ -855,11 +851,7 @@
 
   # Check for valid pairs
   if (!has_valid_pairs(cost_matrix)) {
-    if (strict_no_pairs) {
-      err_no_valid_pairs("No valid pairs after applying constraints")
-    } else {
-      warning("No valid pairs found after applying constraints", call. = FALSE)
-    }
+    signal_no_valid_pairs(strict_no_pairs)
 
     info <- c(
       list(
@@ -1107,6 +1099,15 @@
 
   blocks <- unique(c(left[[block_col]], right[[block_col]]))
 
+  # A pair needs a block with units on both sides. Without one no pair is
+  # admissible, which is reported as on the unblocked and distance-object
+  # paths.
+  if (!any(as.character(left[[block_col]]) %in%
+           as.character(right[[block_col]]))) {
+    signal_no_valid_pairs(strict_no_pairs,
+                          "because no block has units on both sides")
+  }
+
   # Use parallel processing if requested and available
   if (parallel && length(blocks) > 1) {
     result <- .blocks_parallel(
@@ -1275,7 +1276,9 @@
 #'   `scale` and `weights` were applied, that returns the matrix of
 #'   distances with one row per left unit. A pair for which it returns `NA`,
 #'   `NaN` or `Inf` is not admissible, as a pair beyond `max_distance` is.
-#' @param weights Optional named vector of variable weights
+#' @param weights Optional variable weights: a vector or list with one name
+#'   per element, read by name (a variable it does not name keeps weight 1),
+#'   or an unnamed vector with one weight per entry of `vars`, in that order.
 #' @param scale Scaling method: FALSE (none), "standardize", "range", or "robust"
 #' @param auto_scale If TRUE, automatically check variable health and select
 #'   scaling method (default: FALSE)
@@ -1283,7 +1286,10 @@
 #' @param calipers Named list of maximum absolute differences, each on a
 #'   column of both data frames: a matching variable or another one, such
 #'   as a propensity score.
-#' @param block_id Column name containing block IDs (for stratified matching)
+#' @param block_id Column name containing block IDs (for stratified matching).
+#'   Units whose block is `NA` stay unmatched. When no block has units on both
+#'   sides, optimal matching stops and `method = "greedy"` warns and returns no
+#'   pairs.
 #' @param ignore_blocks If TRUE, ignore block_id even if present
 #' @param require_full_matching If TRUE, error if any units remain unmatched
 #' @param method Matching method. A LAP solver for optimal matching ("auto",

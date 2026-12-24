@@ -133,6 +133,21 @@ err_no_valid_pairs <- function(reason = NULL) {
               "Widen max_distance or the calipers, or use fewer blocking variables.")
 }
 
+#' Report that no pair is admissible
+#'
+#' @param strict If TRUE the condition is an error (optimal matching, which
+#'   has no solution then); otherwise a warning, and the caller returns a
+#'   result without pairs.
+#' @param cause Why no pair is admissible, completing "No valid pairs ...".
+#' @return No return value: throws an error or issues a warning.
+#' @keywords internal
+signal_no_valid_pairs <- function(strict, cause = "after applying constraints") {
+  if (strict) {
+    err_no_valid_pairs(paste("No valid pairs", cause))
+  }
+  warning("No valid pairs found ", cause, call. = FALSE)
+}
+
 #' Constant variable warning
 #' @return No return value, called for side effects (issues a warning).
 #' @keywords internal

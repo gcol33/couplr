@@ -13,6 +13,13 @@
 
 using namespace Rcpp;
 
+// Native routines are reachable only through their registered symbols, not by
+// a character string.
+// [[Rcpp::init]]
+void force_registered_symbols(DllInfo *dll) {
+    R_forceSymbols(dll, TRUE);
+}
+
 // =======================
 // Forward decl for greedy matching (implemented in solvers/greedy_matching.cpp)
 extern Rcpp::List greedy_matching_impl(Rcpp::NumericMatrix cost_matrix, bool maximize, std::string strategy);

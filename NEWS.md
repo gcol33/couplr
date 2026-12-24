@@ -28,6 +28,8 @@
   result whose data has no `id` column; the first stopped and the second
   returned `NA` for every statistic.
 * `verify_assignment()` accepts the tidy result of `lap_solve()`.
+* The compiled routines are registered with `R_forceSymbols()`, which
+  `R CMD check` under R-devel asks for.
 * `match_couples()` records its matching variables in `info$vars`, on every
   path and from a distance object, and `ps_match()` records the covariates of
   its propensity model. `balance_diagnostics(result, left, right)` therefore

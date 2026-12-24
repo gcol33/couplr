@@ -23,6 +23,13 @@
 #'   with weight 0 for unmatched, \code{"matched"} drops unmatched units.
 #' @param left_id Name of ID column in left (default: \code{"id"})
 #' @param right_id Name of ID column in right (default: \code{"id"})
+#' @param na_action What to do with a unit that has a missing value
+#'   (\code{NA} or \code{NaN}) in one of \code{vars} or \code{grouping}:
+#'   \code{"fail"} (default) stops and names the variables, as
+#'   \code{\link{match_couples}} and \code{\link{full_match}} do;
+#'   \code{"prune"} leaves the unit unmatched, with weight 0 and stratum
+#'   \code{NA}; \code{"match"} treats missing as a level of its own, so that
+#'   units are matched on which values they lack.
 #'
 #' @return An S3 object of class \code{c("cem_result", "couplr_result")}
 #'   containing:
@@ -32,7 +39,9 @@
 #'   \item{strata_summary}{Tibble with per-stratum counts}
 #'   \item{info}{List with \code{n_strata}, \code{n_matched_left},
 #'     \code{n_matched_right}, \code{n_pruned_left}, \code{n_pruned_right},
-#'     \code{method}, \code{vars}}
+#'     \code{method}, \code{vars}, \code{grouping}, \code{na_action} and
+#'     the counts of units with missing values, \code{n_missing_left} and
+#'     \code{n_missing_right}}
 #' }
 #'
 #' @details
@@ -69,7 +78,10 @@ cem_match <- function(left, right, vars,
                       grouping = NULL,
                       keep = "all",
                       left_id = "id",
-                      right_id = "id") {
+                      right_id = "id",
+                      na_action = c("fail", "prune", "match")) {
+
+  na_action <- match.arg(na_action)
 
   # --- Input validation ---
   if (!is.data.frame(left) || !is.data.frame(right)) {
@@ -102,6 +114,21 @@ cem_match <- function(left, right, vars,
          call. = FALSE)
   }
 
+  left_missing <- .cem_missing(left, all_vars)
+  right_missing <- .cem_missing(right, all_vars)
+  if (identical(na_action, "fail") && (any(left_missing) || any(right_missing))) {
+    with_na <- all_vars[vapply(all_vars, function(v) {
+      anyNA(left[[v]]) || anyNA(right[[v]])
+    }, logical(1))]
+    stop(sprintf(
+      paste0("Missing values (NA) in the matching variables of %d left and %d ",
+             "right unit(s): %s. Remove or impute them, or pass na_action = ",
+             "\"prune\" to leave those units unmatched or na_action = ",
+             "\"match\" to match units on missingness."),
+      sum(left_missing), sum(right_missing), paste(with_na, collapse = ", ")),
+      call. = FALSE)
+  }
+
   # --- Coarsen variables ---
   l_ids <- as.character(left[[left_id]])
   r_ids <- as.character(right[[right_id]])
@@ -126,26 +153,33 @@ cem_match <- function(left, right, vars,
       } else {
         breaks <- .auto_breaks(combined, n_bins)
       }
-      left_strata_parts[[v]] <- as.character(cut(lv, breaks = breaks,
-                                                  include.lowest = TRUE))
-      right_strata_parts[[v]] <- as.character(cut(rv, breaks = breaks,
-                                                   include.lowest = TRUE))
+      left_strata_parts[[v]] <- .cem_level(cut(lv, breaks = breaks,
+                                               include.lowest = TRUE))
+      right_strata_parts[[v]] <- .cem_level(cut(rv, breaks = breaks,
+                                                include.lowest = TRUE))
     } else {
       # Categorical: use as-is
-      left_strata_parts[[v]] <- as.character(lv)
-      right_strata_parts[[v]] <- as.character(rv)
+      left_strata_parts[[v]] <- .cem_level(lv)
+      right_strata_parts[[v]] <- .cem_level(rv)
     }
   }
 
   # Exact-match grouping variables
   for (v in grouping) {
-    left_strata_parts[[v]] <- as.character(left[[v]])
-    right_strata_parts[[v]] <- as.character(right[[v]])
+    left_strata_parts[[v]] <- .cem_level(left[[v]])
+    right_strata_parts[[v]] <- .cem_level(right[[v]])
   }
 
   # Concatenate to form stratum labels
   left_strata <- do.call(paste, c(left_strata_parts, sep = "|"))
   right_strata <- do.call(paste, c(right_strata_parts, sep = "|"))
+
+  # A pruned unit belongs to no stratum, so it is counted in none and can
+  # never fall in a matched one.
+  if (identical(na_action, "prune")) {
+    left_strata[left_missing] <- NA_character_
+    right_strata[right_missing] <- NA_character_
+  }
 
   # --- Find common strata ---
   left_tbl <- data.frame(id = l_ids, side = "left", stratum = left_strata,
@@ -153,11 +187,15 @@ cem_match <- function(left, right, vars,
   right_tbl <- data.frame(id = r_ids, side = "right", stratum = right_strata,
                           stringsAsFactors = FALSE)
   all_tbl <- rbind(left_tbl, right_tbl)
+  all_tbl <- all_tbl[!is.na(all_tbl$stratum), , drop = FALSE]
 
   # Count per stratum per side
-  strata_counts <- stats::aggregate(
-    id ~ stratum + side, data = all_tbl, FUN = length
-  )
+  strata_counts <- if (nrow(all_tbl) > 0) {
+    stats::aggregate(id ~ stratum + side, data = all_tbl, FUN = length)
+  } else {
+    data.frame(stratum = character(0), side = character(0), id = integer(0),
+               stringsAsFactors = FALSE)
+  }
   names(strata_counts)[3] <- "n"
 
   # Pivot to wide: stratum, n_left, n_right
@@ -243,7 +281,10 @@ cem_match <- function(left, right, vars,
     n_pruned_right = sum(!right_matched),
     method = "cem",
     vars = vars,
-    grouping = grouping
+    grouping = grouping,
+    na_action = na_action,
+    n_missing_left = sum(left_missing),
+    n_missing_right = sum(right_missing)
   )
   info <- c(info, design_estimand(n_left, info$n_matched_left))
 
@@ -254,6 +295,22 @@ cem_match <- function(left, right, vars,
   )
 
   structure(result, class = c("cem_result", "couplr_result"))
+}
+
+
+# Units with a missing value in any of `vars`.
+.cem_missing <- function(data, vars) {
+  Reduce(`|`, lapply(vars, function(v) is.na(data[[v]])),
+         rep(FALSE, nrow(data)))
+}
+
+# The stratum label of one variable. A missing value gets a label of its own,
+# which no level of the data can spell: as.character() alone would write "NA",
+# the same string a category named "NA" has.
+.cem_level <- function(x) {
+  out <- as.character(x)
+  out[is.na(x)] <- "<missing>"
+  out
 }
 
 

@@ -13,7 +13,8 @@ cem_match(
   grouping = NULL,
   keep = "all",
   left_id = "id",
-  right_id = "id"
+  right_id = "id",
+  na_action = c("fail", "prune", "match")
 )
 }
 \arguments{
@@ -39,6 +40,14 @@ with weight 0 for unmatched, \code{"matched"} drops unmatched units.}
 \item{left_id}{Name of ID column in left (default: \code{"id"})}
 
 \item{right_id}{Name of ID column in right (default: \code{"id"})}
+
+\item{na_action}{What to do with a unit that has a missing value
+(\code{NA} or \code{NaN}) in one of \code{vars} or \code{grouping}:
+\code{"fail"} (default) stops and names the variables, as
+\code{\link{match_couples}} and \code{\link{full_match}} do;
+\code{"prune"} leaves the unit unmatched, with weight 0 and stratum
+\code{NA}; \code{"match"} treats missing as a level of its own, so that
+units are matched on which values they lack.}
 }
 \value{
 An S3 object of class \code{c("cem_result", "couplr_result")}
@@ -49,7 +58,9 @@ containing:
 \item{strata_summary}{Tibble with per-stratum counts}
 \item{info}{List with \code{n_strata}, \code{n_matched_left},
 \code{n_matched_right}, \code{n_pruned_left}, \code{n_pruned_right},
-\code{method}, \code{vars}}
+\code{method}, \code{vars}, \code{grouping}, \code{na_action} and
+the counts of units with missing values, \code{n_missing_left} and
+\code{n_missing_right}}
 }
 }
 \description{

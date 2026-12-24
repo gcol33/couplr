@@ -161,3 +161,95 @@ test_that("cem_match with categorical variables works", {
   expect_s3_class(result, "cem_result")
   expect_true(result$info$n_matched_strata > 0)
 })
+
+# ------------------------------------------------------------------------------
+# Missing values in the matching variables
+# ------------------------------------------------------------------------------
+
+cem_na_fixture <- function() {
+  list(
+    left = data.frame(id = 1:4, age = c(30, NA, 50, NA),
+                      sex = c("f", "m", NA, "m")),
+    right = data.frame(id = 5:9, age = c(31, NA, 49, 52, NA),
+                       sex = c("f", "m", NA, "f", "m"))
+  )
+}
+
+test_that("cem_match() stops on missing values by default", {
+  f <- cem_na_fixture()
+  expect_error(cem_match(f$left, f$right, vars = "age", grouping = "sex"),
+               "Missing values \\(NA\\) in the matching variables of 3 left and 3 right unit\\(s\\): age, sex")
+  expect_error(cem_match(f$left, f$right, vars = "age"),
+               "2 left and 2 right unit\\(s\\): age\\.")
+  expect_error(cem_match(f$left, f$right, vars = "age", na_action = "keep"),
+               "should be one of")
+})
+
+test_that("na_action = 'prune' leaves units with missing values unmatched", {
+  f <- cem_na_fixture()
+  res <- cem_match(f$left, f$right, vars = "age", grouping = "sex",
+                   na_action = "prune")
+  m <- res$matched
+  incomplete <- c("2", "3", "4", "6", "7", "9")
+  expect_true(all(m$weight[m$id %in% incomplete] == 0))
+  expect_true(all(is.na(m$stratum[m$id %in% incomplete])))
+  expect_equal(m$weight[m$id == "1"], 1)
+  expect_equal(m$weight[m$id == "5"], 1)
+  expect_false(anyNA(res$strata_summary$stratum))
+  expect_equal(res$info$n_matched_left, 1)
+  expect_equal(res$info$n_pruned_left, 3)
+  expect_equal(res$info$n_missing_left, 3)
+  expect_equal(res$info$n_missing_right, 3)
+
+  matched_only <- cem_match(f$left, f$right, vars = "age", grouping = "sex",
+                            na_action = "prune", keep = "matched")
+  expect_setequal(matched_only$matched$id, c("1", "5"))
+
+  # The complete units get the strata they get without the incomplete ones.
+  complete <- cem_match(f$left[1, ], f$right[c(1, 4), ], vars = "age",
+                        grouping = "sex", cutpoints = list(age = c(35, 45, 50)))
+  pruned <- cem_match(f$left, f$right, vars = "age", grouping = "sex",
+                      cutpoints = list(age = c(35, 45, 50)),
+                      na_action = "prune")
+  expect_equal(pruned$matched[pruned$matched$id %in% c("1", "5", "8"), ],
+               complete$matched)
+})
+
+test_that("na_action = 'prune' with no complete unit matches nothing", {
+  f <- cem_na_fixture()
+  res <- cem_match(f$left[c(2, 4), ], f$right[c(2, 5), ], vars = "age",
+                   na_action = "prune")
+  expect_equal(res$info$n_matched_left, 0)
+  expect_equal(res$info$n_strata, 0)
+  expect_true(all(res$matched$weight == 0))
+})
+
+test_that("na_action = 'match' gives missing a level of its own", {
+  f <- cem_na_fixture()
+  res <- cem_match(f$left, f$right, vars = "age", grouping = "sex",
+                   na_action = "match")
+  m <- res$matched
+  expect_identical(m$stratum[m$id == "2"], "<missing>|m")
+  expect_identical(m$stratum[m$id == "2"], m$stratum[m$id == "6"])
+  expect_gt(m$weight[m$id == "6"], 0)
+
+  # A category spelled "NA" is not the missing level.
+  left <- data.frame(id = 1:2, g = c("NA", NA))
+  right <- data.frame(id = 3:4, g = c(NA, "NA"))
+  lab <- cem_match(left, right, vars = "g", na_action = "match")$matched
+  expect_identical(lab$stratum[lab$id == "1"], lab$stratum[lab$id == "4"])
+  expect_identical(lab$stratum[lab$id == "2"], lab$stratum[lab$id == "3"])
+  expect_false(lab$stratum[lab$id == "1"] == lab$stratum[lab$id == "2"])
+})
+
+test_that("complete data gives the same result under every na_action", {
+  set.seed(3)
+  left <- data.frame(id = 1:15, age = rnorm(15, 40, 8))
+  right <- data.frame(id = 16:50, age = rnorm(35, 42, 8))
+  base <- cem_match(left, right, vars = "age")
+  for (action in c("prune", "match")) {
+    other <- cem_match(left, right, vars = "age", na_action = action)
+    expect_equal(other$matched, base$matched)
+    expect_equal(other$strata_summary, base$strata_summary)
+  }
+})

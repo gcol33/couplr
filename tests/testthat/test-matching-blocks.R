@@ -464,3 +464,36 @@ test_that("matchmaker result works with greedy matching", {
   expect_s3_class(result, "matching_result")
   expect_equal(nrow(result$pairs), 10)
 })
+
+# ------------------------------------------------------------------------------
+# A unit whose block is missing joins no stratum
+# ------------------------------------------------------------------------------
+
+test_that("units with a missing block id come back unmatched", {
+  left <- data.frame(id = c(10, 2, 33, 4, 5), age = c(25, 30, 35, 40, 45),
+                     g = c("a", "a", "b", "b", NA))
+  right <- data.frame(id = c(106, 7, 98, 9, 100, 11),
+                      age = c(44, 41, 36, 29, 24, 60),
+                      g = c("a", "b", "b", "a", NA, "c"))
+
+  for (method in c("auto", "greedy")) {
+    result <- match_couples(left, right, vars = "age", block_id = "g",
+                            method = method)
+
+    expect_equal(result$pairs$block_id, c("a", "a", "b", "b"))
+    expect_setequal(result$pairs$left_id, c("10", "2", "33", "4"))
+    expect_setequal(result$pairs$right_id, c("106", "9", "98", "7"))
+    expect_setequal(result$unmatched$left, "5")
+    expect_setequal(result$unmatched$right, c("100", "11"))
+  }
+
+  # The same strata as the distance-object path, which already left such a
+  # unit out of every block.
+  from_distance <- suppressMessages(
+    match_couples(compute_distances(left, right, vars = "age", block_id = "g"))
+  )
+  blocked <- match_couples(left, right, vars = "age", block_id = "g")
+  key <- function(pairs) sort(paste(pairs$left_id, pairs$right_id))
+  expect_equal(key(blocked$pairs), key(from_distance$pairs))
+  expect_named(potentials(blocked)$left, as.character(left$id))
+})

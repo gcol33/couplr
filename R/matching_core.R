@@ -1057,6 +1057,30 @@
                              sigma = NULL,
                              memory_mode = "auto") {
 
+  # A unit whose block is missing joins no stratum, as on the distance-object
+  # path: the blocks are solved over the units that have one, and the others
+  # come back unmatched.
+  left_known <- !is.na(left[[block_col]])
+  right_known <- !is.na(right[[block_col]])
+  if (!all(left_known) || !all(right_known)) {
+    out <- .couples_blocked(
+      left[left_known, , drop = FALSE], right[right_known, , drop = FALSE],
+      left_ids[left_known], right_ids[right_known],
+      block_col, vars, distance, weights, scale,
+      max_distance, calipers,
+      solver_fn = solver_fn, solver_params = solver_params,
+      check_costs = check_costs, strict_no_pairs = strict_no_pairs,
+      parallel = parallel,
+      replace = replace, ratio = ratio,
+      sigma = sigma, memory_mode = memory_mode
+    )
+    out$unmatched$left <- c(out$unmatched$left, left_ids[!left_known])
+    out$unmatched$right <- c(out$unmatched$right, right_ids[!right_known])
+    out$potentials <- .merge_potentials(list(out$potentials),
+                                        left_ids, right_ids)
+    return(out)
+  }
+
   blocks <- unique(c(left[[block_col]], right[[block_col]]))
 
   # Use parallel processing if requested and available

@@ -144,6 +144,10 @@ ps_match <- function(formula = NULL,
   )
 
   # --- Attach PS metadata ---
+  # The pairs were formed on the logit score, a column of the working frames
+  # above. The variables a reader checks balance on are the covariates the
+  # score was fitted to, which are the columns of their own data.
+  result$info$vars <- .ps_covariates(formula, ps_model, data)
   result$info$ps_model <- ps_model
   result$info$caliper_value <- caliper_value
   result$info$caliper_sd <- caliper_sd

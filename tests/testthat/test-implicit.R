@@ -235,7 +235,7 @@ test_that("the certificate and the search record survive a default call", {
   # return_diagnostics is FALSE by default and truncates info to the solver
   # summary plus the design fields, which is why neither of these lives there.
   expect_named(loop$info, c("method", "n_matched", "total_distance",
-                            "estimand", "focal", "focal_discarded",
+                            "vars", "estimand", "focal", "focal_discarded",
                             "n_left", "n_right", "distance_metric"))
   expect_s3_class(certificate(loop), "assignment_certificate")
   expect_true(certificate(loop)$certified_optimal)

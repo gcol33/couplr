@@ -178,7 +178,9 @@ A list with class "matching_result" containing:
 \itemize{
 \item \code{pairs}: Tibble of matched pairs with distances
 \item \code{unmatched}: List of unmatched left and right IDs
-\item \code{info}: Matching diagnostics and metadata
+\item \code{info}: Matching diagnostics and metadata. \code{info$vars} holds the
+matching variables, which \code{\link[=balance_diagnostics]{balance_diagnostics()}} and \code{\link[=as_matchit]{as_matchit()}}
+use by default.
 \item \code{status}: One of \code{\link[=solver_status_values]{solver_status_values()}}, computed from what the solve
 achieved. \code{"optimal"} when every left unit found a partner under an
 optimal method, \code{"partial"} when constraints left some unmatched,

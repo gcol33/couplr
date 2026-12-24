@@ -118,7 +118,7 @@ test_that("match_couples return_diagnostics works", {
   # The truncated info is the three reporting fields plus what as_matchit()
   # needs to label the design.
   expect_setequal(names(result_nodiag$info),
-                  c("method", "n_matched", "total_distance",
+                  c("method", "n_matched", "total_distance", "vars",
                     "estimand", "focal", "focal_discarded",
                     "n_left", "n_right", "distance_metric"))
 })
@@ -512,7 +512,7 @@ test_that("greedy matching with return_diagnostics = FALSE", {
 
   # Should have minimal info
   expect_setequal(names(result$info),
-                  c("method", "strategy", "n_matched", "total_distance",
+                  c("method", "strategy", "n_matched", "total_distance", "vars",
                     "estimand", "focal", "focal_discarded",
                     "n_left", "n_right", "distance_metric"))
   expect_true("n_matched" %in% names(result$info))

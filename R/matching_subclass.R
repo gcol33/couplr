@@ -222,7 +222,7 @@ subclass_match <- function(formula = NULL,
     n_left = n_treated_total,
     n_right = n_control_total,
     method = "subclassification",
-    vars = if (!is.null(formula)) all.vars(formula)[-1] else NULL
+    vars = .ps_covariates(formula, ps_model, data)
   )
 
   result <- list(
@@ -268,6 +268,19 @@ subclass_match <- function(formula = NULL,
     data$id <- row_ids
   }
   data
+}
+
+# The covariates of a propensity score model: the right-hand side variables of
+# the fitted model when there is one, of the formula otherwise. NULL when
+# neither names them, as with scores supplied directly.
+.ps_covariates <- function(formula, ps_model, data) {
+  model_terms <- if (!is.null(ps_model)) {
+    tryCatch(stats::terms(ps_model), error = function(e) NULL)
+  } else if (!is.null(formula)) {
+    tryCatch(stats::terms(formula, data = data), error = function(e) NULL)
+  }
+  if (is.null(model_terms)) return(NULL)
+  all.vars(stats::delete.response(model_terms))
 }
 
 # A propensity score that could not be computed, usually from a missing

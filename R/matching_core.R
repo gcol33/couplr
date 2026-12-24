@@ -864,6 +864,7 @@
     info <- c(
       list(
         method = method_label,
+        vars = dist_obj$metadata$vars,
         n_matched = 0,
         total_distance = 0,
         n_left = length(left_ids),
@@ -898,32 +899,55 @@
                           replace = replace, ratio = ratio)
 
   if (identical(plan$route, "separable")) {
-    return(.couples_replace(
+    # Replacement matching, one row at a time. No solver ran.
+    result <- .couples_replace(
       cost_matrix, left, right, left_ids, right_ids, character(0), ratio, plan
-    ))
+    )
+    solve_info <- list()
+  } else {
+    # Solve with row/col filtering (see .solve_with_partial_feasibility)
+    solved <- .solve_with_partial_feasibility(.couples_costs(cost_matrix, plan),
+                                              solver_fn, solver_params)
+    solver_result <- solved$result
+
+    read <- .couples_pairs(
+      solved, plan, cost_matrix, left, right, left_ids, right_ids,
+      vars = character(0)
+    )
+    pairs <- read$pairs
+
+    unmatched_left <- setdiff(seq_along(left_ids), read$matched_rows)
+    unmatched_right <- setdiff(seq_along(right_ids), read$matched_cols)
+
+    result <- list(
+      pairs = pairs,
+      unmatched = list(
+        left = left_ids[unmatched_left],
+        right = right_ids[unmatched_right]
+      ),
+      info = list(
+        n_matched = nrow(pairs),
+        total_distance = .plain_sum(pairs$distance)
+      )
+    )
+    result$potentials <- .couples_potentials(solved$potentials, plan,
+                                             left_ids, right_ids)
+    result <- .carry_solve_evidence(result, solver_result, plan,
+                                    left_ids, right_ids)
+    solve_info <- list(
+      solver = if (is.null(solver_result)) NA_character_ else solver_result$method_used,
+      solve_status = .solve_status_of(solver_result)
+    )
   }
 
-  # Solve with row/col filtering (see .solve_with_partial_feasibility)
-  solved <- .solve_with_partial_feasibility(.couples_costs(cost_matrix, plan),
-                                            solver_fn, solver_params)
-  solver_result <- solved$result
-
-  read <- .couples_pairs(
-    solved, plan, cost_matrix, left, right, left_ids, right_ids,
-    vars = character(0)
-  )
-  pairs <- read$pairs
-
-  unmatched_left <- setdiff(seq_along(left_ids), read$matched_rows)
-  unmatched_right <- setdiff(seq_along(right_ids), read$matched_cols)
-
-  info <- c(
+  result$info <- c(
     list(
       method = method_label,
-      solver = if (is.null(solver_result)) NA_character_ else solver_result$method_used,
-      solve_status = .solve_status_of(solver_result),
-      n_matched = nrow(pairs),
-      total_distance = .plain_sum(pairs$distance),
+      vars = dist_obj$metadata$vars
+    ),
+    solve_info,
+    result$info,
+    list(
       distance_metric = dist_obj$metadata$distance,
       scaled = !identical(dist_obj$metadata$scale, FALSE),
       n_left = length(left_ids),
@@ -931,19 +955,8 @@
     ),
     extra_info
   )
-
-  result <- list(
-    pairs = pairs,
-    unmatched = list(
-      left = left_ids[unmatched_left],
-      right = right_ids[unmatched_right]
-    ),
-    info = info
-  )
-  result$potentials <- .couples_potentials(solved$potentials, plan,
-                                           left_ids, right_ids)
-  result <- .carry_solve_evidence(result, solver_result, plan,
-                                  left_ids, right_ids)
+  if (replace) result$info$replace <- TRUE
+  if (ratio > 1L) result$info$ratio <- ratio
 
   # Check for full matching if required
   if (require_full_matching) {
@@ -956,7 +969,7 @@
     solver      = result$info$solver,
     greedy      = identical(method_label, "greedy"),
     n_pairs     = nrow(result$pairs),
-    n_requested = length(left_ids),
+    n_requested = length(left_ids) * ratio,
     solve_status = result$info$solve_status
   )
 
@@ -970,12 +983,23 @@
   }
 
   if (!return_diagnostics) {
-    result$info <- result$info[
-      c(diagnostics_fields, "estimand", "focal", "focal_discarded")
-    ]
+    result$info <- .couples_default_info(result$info, diagnostics_fields)
   }
 
   structure(result, class = c("matching_result", "couplr_result"))
+}
+
+# The info of a default call (return_diagnostics = FALSE): the summary fields
+# of the method, and the fields the verbs that take a result read from it.
+# The matching variables are the default of balance_diagnostics() and
+# as_matchit(), the estimand labels the target population in as_matchit(), and
+# print() reads the design from ratio and replace. A field only a diagnostic
+# call carried would be one those verbs cannot rely on.
+.couples_default_info <- function(info, summary_fields) {
+  keep <- c(summary_fields, "vars", "estimand", "focal", "focal_discarded",
+            "n_left", "n_right", "distance_metric", "ratio", "replace",
+            "n_blocks")
+  info[intersect(keep, names(info))]
 }
 
 # One block's row of the summary, and the whole blocked matching's info. Both
@@ -1351,7 +1375,9 @@
 #' @return A list with class "matching_result" containing:
 #'   - `pairs`: Tibble of matched pairs with distances
 #'   - `unmatched`: List of unmatched left and right IDs
-#'   - `info`: Matching diagnostics and metadata
+#'   - `info`: Matching diagnostics and metadata. `info$vars` holds the
+#'     matching variables, which [balance_diagnostics()] and [as_matchit()]
+#'     use by default.
 #'   - `status`: One of [solver_status_values()], computed from what the solve
 #'     achieved. `"optimal"` when every left unit found a partner under an
 #'     optimal method, `"partial"` when constraints left some unmatched,
@@ -1574,6 +1600,7 @@ match_couples <- function(left, right = NULL,
   # Add metadata
   result$info$method <- if (greedy) "greedy" else "lap"
   if (greedy) result$info$strategy <- strategy
+  result$info$vars <- vars
   result$info$distance_metric <- distance
   result$info$scaled <- !identical(scale, FALSE)
   result$info$n_left <- nrow(left)
@@ -1611,12 +1638,7 @@ match_couples <- function(left, right = NULL,
     } else {
       keep <- c("method", "n_matched", "total_distance")
     }
-    # The estimand survives the truncation for the reason `status` sits at the
-    # top level: it is what as_matchit() labels the target population with,
-    # and a field only a diagnostic call carries is one that door cannot read.
-    keep <- c(keep, "estimand", "focal", "focal_discarded", "n_left",
-              "n_right", "distance_metric", "ratio", "replace", "n_blocks")
-    result$info <- result$info[intersect(keep, names(result$info))]
+    result$info <- .couples_default_info(result$info, keep)
   }
 
   .note_missing_certificate(

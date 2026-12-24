@@ -248,8 +248,12 @@ verify_assignment <- function(x, cost = NULL, duals = NULL,
 
   match_vec <- .certify_extract_match(x)
 
-  if (is.null(duals) && is.list(x) && !is.null(x[["u"]]) && !is.null(x[["v"]])) {
-    duals <- list(u = as.numeric(x[["u"]]), v = as.numeric(x[["v"]]))
+  if (is.null(duals) && is.list(x)) {
+    carried <- if (is.data.frame(x)) .assignment_metadata(x) else x
+    if (!is.null(carried[["u"]]) && !is.null(carried[["v"]])) {
+      duals <- list(u = as.numeric(carried[["u"]]),
+                    v = as.numeric(carried[["v"]]))
+    }
   }
   split <- .certify_split_duals(duals)
   duals <- split$duals
@@ -419,8 +423,18 @@ verify_assignment <- function(x, cost = NULL, duals = NULL,
 }
 
 .certify_extract_match <- function(x) {
-  if (is.list(x) && !is.null(x$match)) {
-    return(as.integer(x$match))
+  if (is.data.frame(x) && is_lap_solve_result(x)) {
+    # The tidy result of lap_solve(): one row per pair, read back as the
+    # column each row of the cost matrix holds, 0 for a row left unmatched.
+    pairs <- .assignment_pairs(x)
+    dimensions <- attr(x, "dimensions", exact = TRUE)
+    n <- if (length(dimensions)) dimensions[[1L]] else max(pairs$source, 0L)
+    match_vec <- integer(n)
+    match_vec[pairs$source] <- pairs$target
+    return(match_vec)
+  }
+  if (is.list(x) && !is.null(x[["match"]])) {
+    return(as.integer(x[["match"]]))
   }
   if (is.numeric(x) && is.null(dim(x))) {
     return(as.integer(x))

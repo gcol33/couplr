@@ -510,3 +510,24 @@ test_that("the suboptimality bound carries the objectives own rounding", {
   expect_identical(z$max_suboptimality, 0)
   expect_true(z$certified_optimal)
 })
+
+# ------------------------------------------------------------------------------
+# The tidy lap_solve() result is a lap_solve_result too
+# ------------------------------------------------------------------------------
+
+test_that("verify_assignment reads the tidy result of lap_solve()", {
+  set.seed(1)
+  for (dims in list(c(4, 4), c(3, 5), c(5, 3))) {
+    cost <- matrix(round(runif(prod(dims)) * 20), dims[1], dims[2])
+    cost[1, 2] <- NA
+
+    from_list <- verify_assignment(assignment(cost), cost)
+    from_tidy <- expect_no_warning(verify_assignment(lap_solve(cost), cost))
+
+    expect_true(from_tidy$certified_optimal)
+    expect_equal(unclass(from_tidy), unclass(from_list))
+
+    expect_true(verify_assignment(lap_solve(cost, maximize = TRUE), cost,
+                                  maximize = TRUE)$certified_optimal)
+  }
+})

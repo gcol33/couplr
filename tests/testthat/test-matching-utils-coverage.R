@@ -350,3 +350,30 @@ test_that("validate_calipers errors on negative values", {
     "must be positive"
   )
 })
+
+test_that("validate_weights reads a named numeric vector by name", {
+  expect_equal(couplr:::validate_weights(c(y = 5, x = 1), c("x", "y")), c(1, 5))
+  expect_equal(couplr:::validate_weights(c(y = 5), c("x", "y")), c(1, 5))
+  expect_error(couplr:::validate_weights(c(z = 5, x = 1), c("x", "y")),
+               "unknown variable")
+  expect_error(couplr:::validate_weights(c(y = -5, x = 1), c("x", "y")),
+               "non-negative")
+})
+
+test_that("named weights give the same matching in any order", {
+  left <- data.frame(id = 1:3, x = c(0, 1, 2), y = c(0, 10, 20))
+  right <- data.frame(id = 4:6, x = c(2, 0, 1), y = c(1, 11, 21))
+
+  by_position <- match_couples(left, right, vars = c("x", "y"),
+                               weights = c(100, 1))
+  in_order <- match_couples(left, right, vars = c("x", "y"),
+                            weights = c(x = 100, y = 1))
+  reversed <- match_couples(left, right, vars = c("x", "y"),
+                            weights = c(y = 1, x = 100))
+
+  expect_equal(in_order$pairs, by_position$pairs)
+  expect_equal(reversed$pairs, by_position$pairs)
+
+  swapped <- match_couples(left, right, vars = c("x", "y"), weights = c(1, 100))
+  expect_false(identical(reversed$pairs$right_id, swapped$pairs$right_id))
+})

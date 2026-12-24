@@ -206,18 +206,8 @@ validate_weights <- function(weights, vars) {
     return(rep(1, length(vars)))
   }
 
-  if (is.numeric(weights)) {
-    if (length(weights) != length(vars)) {
-      stop(sprintf("weights must have length %d (one per variable)", length(vars)),
-           call. = FALSE)
-    }
-    if (any(weights < 0)) {
-      stop("weights must be non-negative", call. = FALSE)
-    }
-    return(weights)
-  }
-
-  # Named weights
+  # Named weights are read by name, whatever their order; a variable they do
+  # not name keeps weight 1.
   if (is.list(weights) || (is.numeric(weights) && !is.null(names(weights)))) {
     w_vec <- rep(1, length(vars))
     names(w_vec) <- vars
@@ -228,7 +218,21 @@ validate_weights <- function(weights, vars) {
       }
       w_vec[nm] <- weights[[nm]]
     }
+    if (anyNA(w_vec) || any(w_vec < 0)) {
+      stop("weights must be non-negative", call. = FALSE)
+    }
     return(as.numeric(w_vec))
+  }
+
+  if (is.numeric(weights)) {
+    if (length(weights) != length(vars)) {
+      stop(sprintf("weights must have length %d (one per variable)", length(vars)),
+           call. = FALSE)
+    }
+    if (any(weights < 0)) {
+      stop("weights must be non-negative", call. = FALSE)
+    }
+    return(weights)
   }
 
   stop("weights must be a numeric vector or named list", call. = FALSE)

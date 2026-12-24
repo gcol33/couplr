@@ -19,6 +19,36 @@
   result whose data has no `id` column; the first stopped and the second
   returned `NA` for every statistic.
 * `verify_assignment()` accepts the tidy result of `lap_solve()`.
+* `match_couples()` records its matching variables in `info$vars`, on every
+  path and from a distance object, and `ps_match()` records the covariates of
+  its propensity model. `balance_diagnostics(result, left, right)` therefore
+  works without `vars`, as documented, where it stopped with "vars must be
+  specified". The default formula and covariate table of `as_matchit()` hold
+  the matching variables; they held every non-id column of the data, outcome
+  columns included.
+* `match_couples()` with `replace = TRUE` on a distance object returns a
+  `matching_result` with status, estimand and the usual `info`; it returned
+  an unclassed list. The status of a k:1 matching from a distance object
+  counts `ratio` partners per left unit, as the data-frame path does.
+* `cem_match()` gains `na_action`. A missing value in a matching or grouping
+  variable stops with an error by default, as in `match_couples()` and
+  `full_match()`; it was silently read as the stratum label `"NA"`, which
+  matched units with missing values to each other. `na_action = "prune"`
+  leaves such units unmatched and `na_action = "match"` matches on
+  missingness.
+* `lap_solve()` and `lap_solve_kbest()` on a data frame stop when a
+  (source, target) pair is listed with different costs. The last row won, so
+  the answer depended on the order of the rows. Rows that repeat a pair with
+  the same cost are read once.
+* `join_matched()` stops when the output would hold a column name twice: with
+  suffixes that do not tell the two sides apart, or a data column that takes
+  the name of a pair column such as `distance` or `pair_id`. Such calls
+  returned columns named `age.x`, `distance.y` and lost the pair columns.
+* `match_data()` on a `subclass_match()` result reads each unit through its
+  id. Data that already had a column named `subclass`, `ps` or `weight` came
+  back with `.x`/`.y` columns and no rows. All `match_data()` methods warn
+  when a standardized output column replaces a data column of the same name
+  with other values.
 * `ps_match()` and `subclass_match()` name the missing propensity scores when
   a covariate is `NA`.
 

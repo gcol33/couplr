@@ -379,3 +379,51 @@ test_that("plot.balance_diagnostics respects threshold parameter", {
 
   expect_silent(plot(balance, type = "love", threshold = 0.25))
 })
+
+# ------------------------------------------------------------------------------
+# The id columns of the pairs are read by name
+# ------------------------------------------------------------------------------
+
+test_that("balance_diagnostics reads a blocked result's pairs by id column", {
+  left <- data.frame(
+    id = c(10, 2, 33, 4, 5),
+    age = c(25, 30, 35, 40, 45),
+    g = c("a", "a", "b", "b", "b")
+  )
+  right <- data.frame(
+    id = c(106, 7, 98, 9, 100, 11),
+    age = c(44, 41, 36, 29, 24, 60),
+    g = c("a", "b", "b", "a", "b", "a")
+  )
+
+  result <- match_couples(left, right, vars = "age", block_id = "g")
+  expect_identical(names(result$pairs)[1], "block_id")
+
+  balance <- balance_diagnostics(result, left, right, vars = "age")
+  joined <- join_matched(result, left, right)
+
+  expect_equal(balance$n_matched, 5)
+  expect_equal(balance$n_unmatched_left, 0)
+  expect_equal(balance$n_unmatched_right, 1)
+  expect_equal(balance$var_stats$n_left, 5)
+  expect_equal(balance$var_stats$n_right, 5)
+  expect_equal(balance$var_stats$mean_left, mean(joined$age_left))
+  expect_equal(balance$var_stats$mean_right, mean(joined$age_right))
+  expect_equal(balance$block_stats$n_pairs, c(2, 3))
+  expect_false(anyNA(balance$block_stats$mean_std_diff))
+})
+
+test_that("balance_diagnostics keeps pairs whose ids are zero or negative", {
+  left <- data.frame(id = c(-10, -2, 0, 4, 5), age = c(25, 30, 35, 40, 45))
+  right <- data.frame(id = c(-106, -7, 0, 9, 100, 11),
+                      age = c(44, 41, 36, 29, 24, 60))
+
+  result <- match_couples(left, right, vars = "age")
+  balance <- balance_diagnostics(result, left, right, vars = "age")
+
+  expect_equal(balance$n_matched, 5)
+  expect_equal(balance$n_unmatched_left, 0)
+  expect_equal(balance$n_unmatched_right, 1)
+  expect_equal(balance$var_stats$mean_left, 35)
+  expect_equal(balance$var_stats$mean_right, mean(c(24, 29, 36, 41, 44)))
+})

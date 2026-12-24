@@ -319,31 +319,33 @@ balance_diagnostics.matching_result <- function(result,
   # Extract matched pairs
   pairs <- result$pairs
 
-  # Filter to only matched pairs (right_id > 0)
-  matched_pairs <- pairs[pairs[[2]] > 0, ]
+  # Every row of `pairs` is a matched pair. The two id columns are read by
+  # name: a blocked result leads with block_id, and an id may be any value,
+  # zero and negative numbers included.
+  matched_pairs <- pairs[!is.na(pairs$left_id) & !is.na(pairs$right_id), ]
   n_matched <- nrow(matched_pairs)
 
   # Count unmatched. Count distinct matched right units (not pair rows), since
   # with ratio > 1 or replacement a right unit can appear in several pairs.
   n_total_left <- nrow(left)
-  n_unmatched_left <- n_total_left - length(unique(matched_pairs[[1]]))
+  n_unmatched_left <- n_total_left - length(unique(matched_pairs$left_id))
   n_total_right <- nrow(right)
-  n_matched_right <- length(unique(matched_pairs[[2]]))
+  n_matched_right <- length(unique(matched_pairs$right_id))
   n_unmatched_right <- n_total_right - n_matched_right
 
   # Join variables for matched pairs
   left_matched <- merge(
-    matched_pairs[, 1, drop = FALSE],
+    matched_pairs[, "left_id", drop = FALSE],
     left[, c(left_id, vars), drop = FALSE],
-    by.x = names(matched_pairs)[1],
+    by.x = "left_id",
     by.y = left_id,
     all.x = TRUE
   )
 
   right_matched <- merge(
-    matched_pairs[, 2, drop = FALSE],
+    matched_pairs[, "right_id", drop = FALSE],
     right[, c(right_id, vars), drop = FALSE],
-    by.x = names(matched_pairs)[2],
+    by.x = "right_id",
     by.y = right_id,
     all.x = TRUE
   )
@@ -375,16 +377,16 @@ balance_diagnostics.matching_result <- function(result,
 
       # Get left and right values for this block
       left_block <- merge(
-        block_pairs[, 1, drop = FALSE],
+        block_pairs[, "left_id", drop = FALSE],
         left[, c(left_id, vars), drop = FALSE],
-        by.x = names(block_pairs)[1],
+        by.x = "left_id",
         by.y = left_id
       )
 
       right_block <- merge(
-        block_pairs[, 2, drop = FALSE],
+        block_pairs[, "right_id", drop = FALSE],
         right[, c(right_id, vars), drop = FALSE],
-        by.x = names(block_pairs)[2],
+        by.x = "right_id",
         by.y = right_id
       )
 
@@ -574,6 +576,7 @@ balance_diagnostics.subclass_result <- function(result,
   right_side <- weighted[weighted$side == "right", ]
 
   if (!is.null(data)) {
+    data <- .subclass_keyed_data(result, data)
     left_data <- data[as.character(data$id) %in% left_side$id, ]
     right_data <- data[as.character(data$id) %in% right_side$id, ]
   } else {

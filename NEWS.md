@@ -15,6 +15,15 @@
 * `match_couples()` with `block_id` leaves a unit whose block is `NA`
   unmatched, as matching from a distance object does. It stopped with an
   error about missing values in the matching variables.
+* `weights` that can be read in more than one way are an error that says
+  so: a vector or list with only some elements named, a variable named
+  twice (the last weight was used), a list without names (it was ignored), a
+  list element that is not a single number, and a missing weight. Names that
+  are not matching variables are all listed, next to the variables.
+* `match_couples()` with `block_id` reports when no block has units on both
+  sides, as it does without blocks and from a distance object: an error for
+  optimal matching, a warning and a result without pairs for
+  `method = "greedy"`. It returned a result without pairs silently.
 * `match_data()` and `balance_diagnostics()` work on a `subclass_match()`
   result whose data has no `id` column; the first stopped and the second
   returned `NA` for every statistic.

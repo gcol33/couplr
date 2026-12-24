@@ -202,40 +202,62 @@ has_blocks <- function(df) {
 #' @return Numeric vector of validated weights.
 #' @keywords internal
 validate_weights <- function(weights, vars) {
-  if (is.null(weights)) {
+  if (is.null(weights) || (is.list(weights) && length(weights) == 0L)) {
     return(rep(1, length(vars)))
   }
 
-  # Named weights are read by name, whatever their order; a variable they do
-  # not name keeps weight 1.
-  if (is.list(weights) || (is.numeric(weights) && !is.null(names(weights)))) {
-    w_vec <- rep(1, length(vars))
-    names(w_vec) <- vars
-
-    for (nm in names(weights)) {
-      if (!(nm %in% vars)) {
-        stop(sprintf("weights contains unknown variable: %s", nm), call. = FALSE)
-      }
-      w_vec[nm] <- weights[[nm]]
+  nms <- names(weights)
+  # Names that are all empty name nothing.
+  if (!any(!is.na(nms) & nzchar(nms))) nms <- NULL
+  if (is.list(weights)) {
+    single <- vapply(weights, function(w) is.numeric(w) && length(w) == 1L,
+                     logical(1))
+    if (is.null(nms) || !all(single)) {
+      stop("weights must be a numeric vector or named list",
+           if (!all(single)) " of single numbers", call. = FALSE)
     }
-    if (anyNA(w_vec) || any(w_vec < 0)) {
-      stop("weights must be non-negative", call. = FALSE)
-    }
-    return(as.numeric(w_vec))
+    values <- vapply(weights, as.numeric, numeric(1), USE.NAMES = FALSE)
+  } else if (is.numeric(weights)) {
+    values <- as.numeric(weights)
+  } else {
+    stop("weights must be a numeric vector or named list", call. = FALSE)
   }
 
-  if (is.numeric(weights)) {
-    if (length(weights) != length(vars)) {
+  if (is.null(nms)) {
+    if (length(values) != length(vars)) {
       stop(sprintf("weights must have length %d (one per variable)", length(vars)),
            call. = FALSE)
     }
-    if (any(weights < 0)) {
-      stop("weights must be non-negative", call. = FALSE)
+    w_vec <- values
+  } else {
+    # Named weights are read by name, whatever their order; a variable they do
+    # not name keeps weight 1. Reading some elements by name and the others by
+    # position has no single meaning, so the names are all or none.
+    unnamed <- is.na(nms) | !nzchar(nms)
+    if (any(unnamed)) {
+      stop(sprintf(paste0("weights must name every element or none: ",
+                          "%d of %d elements have no name"),
+                   sum(unnamed), length(nms)), call. = FALSE)
     }
-    return(weights)
+    if (anyDuplicated(nms)) {
+      stop(sprintf("weights names a variable more than once: %s",
+                   paste(unique(nms[duplicated(nms)]), collapse = ", ")),
+           call. = FALSE)
+    }
+    unknown <- setdiff(nms, vars)
+    if (length(unknown) > 0L) {
+      stop(sprintf("weights contains unknown variable: %s (matching variables: %s)",
+                   paste(unknown, collapse = ", "), paste(vars, collapse = ", ")),
+           call. = FALSE)
+    }
+    w_vec <- rep(1, length(vars))
+    w_vec[match(nms, vars)] <- values
   }
 
-  stop("weights must be a numeric vector or named list", call. = FALSE)
+  if (anyNA(w_vec) || any(w_vec < 0)) {
+    stop("weights must be non-negative", call. = FALSE)
+  }
+  w_vec
 }
 
 #' Validate calipers parameter

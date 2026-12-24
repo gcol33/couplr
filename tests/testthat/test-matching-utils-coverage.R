@@ -351,6 +351,33 @@ test_that("validate_calipers errors on negative values", {
   )
 })
 
+test_that("validate_weights rejects weights whose reading is ambiguous", {
+  vw <- couplr:::validate_weights
+  vars <- c("x", "y")
+
+  # Some elements named, some not.
+  expect_error(vw(c(x = 2, 3), vars),
+               "name every element or none: 1 of 2 elements have no name")
+  expect_error(vw(list(x = 2, 3), vars), "name every element or none")
+  # One variable, two weights.
+  expect_error(vw(c(x = 2, x = 3), vars), "more than once: x")
+  # Names that are not matching variables are all listed, with the variables.
+  expect_error(vw(c(a = 2, b = 3), vars),
+               "unknown variable: a, b \\(matching variables: x, y\\)")
+  # A list is read by name only.
+  expect_error(vw(list(2, 3), vars), "numeric vector or named list")
+  expect_error(vw(list(x = "a"), vars), "named list of single numbers")
+  expect_error(vw(list(x = c(1, 2)), vars), "named list of single numbers")
+  # A missing weight is not a weight.
+  expect_error(vw(c(1, NA), vars), "non-negative")
+  expect_error(vw(c(x = NA_real_), vars), "non-negative")
+
+  expect_equal(vw(c(2L, 3L), vars), c(2, 3))
+  expect_equal(vw(stats::setNames(c(2, 3), c("", "")), vars), c(2, 3))
+  expect_equal(vw(list(y = 3L), vars), c(1, 3))
+  expect_equal(vw(list(), vars), c(1, 1))
+})
+
 test_that("validate_weights reads a named numeric vector by name", {
   expect_equal(couplr:::validate_weights(c(y = 5, x = 1), c("x", "y")), c(1, 5))
   expect_equal(couplr:::validate_weights(c(y = 5), c("x", "y")), c(1, 5))

@@ -36,7 +36,9 @@ cem_result, or subclass_result)}
 left and right are not always needed separately)}
 }
 \value{
-A tibble with all original variables plus standardized columns:
+A tibble with all original variables plus standardized columns. A
+column of the data that already has one of these names is replaced, with
+a warning when that changes its values:
 \describe{
 \item{id}{Unit identifier}
 \item{treatment}{1 for left/treated, 0 for right/control}

@@ -233,16 +233,24 @@ mask_forbidden <- function(cost_matrix, forbidden = NA) {
 #' @keywords internal
 long_to_cost_matrix <- function(source_vals, target_vals, cost_vals,
                                 forbidden = NA) {
+  if (anyNA(source_vals) || anyNA(target_vals)) {
+    stop("`source` and `target` must not contain missing values (NA).",
+         call. = FALSE)
+  }
+
   unique_sources <- sort(unique(source_vals))
   unique_targets <- sort(unique(target_vals))
 
   row_idx <- match(source_vals, unique_sources)
   col_idx <- match(target_vals, unique_targets)
 
-  cost_matrix <- matrix(forbidden,
+  # Absent pairs are NA, which every solver reads as no edge. Filling them with
+  # a numeric `forbidden` sentinel would hand the solver that number as a cost.
+  cost_matrix <- matrix(NA,
                         nrow = length(unique_sources),
                         ncol = length(unique_targets))
   cost_matrix[cbind(row_idx, col_idx)] <- cost_vals
+  cost_matrix <- mask_forbidden(cost_matrix, forbidden)
 
   list(cost_matrix = cost_matrix,
        sources = unique_sources,

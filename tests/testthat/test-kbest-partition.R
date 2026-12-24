@@ -195,3 +195,47 @@ test_that("a feasible constrained problem still solves under the auction", {
     expect_equal(res$total_cost, 3, info = meth)
   }
 })
+
+# ------------------------------------------------------------------------------
+# Long-format input: a pair no row names is no edge, whatever `forbidden` is
+# ------------------------------------------------------------------------------
+
+test_that("lap_solve never assigns a pair absent from the data frame", {
+  df <- data.frame(a = c(1, 1, 2), b = c(1, 2, 1), cost = c(5, 1, 5))
+
+  for (sentinel in list(NA, Inf, -1, 0)) {
+    res <- lap_solve(df, a, b, cost, forbidden = sentinel)
+    expect_equal(res$source, c(1, 2))
+    expect_equal(res$target, c(2, 1))
+    expect_equal(res$cost, c(1, 5))
+  }
+})
+
+test_that("lap_solve honours the forbidden sentinel on data frame input", {
+  df <- data.frame(a = c(1, 1, 2, 2), b = c(1, 2, 1, 2),
+                   cost = c(5, -1, -1, 7))
+
+  expect_true(any(lap_solve(df, a, b, cost)$cost == -1))
+  expect_false(any(lap_solve(df, a, b, cost, forbidden = -1)$cost == -1))
+})
+
+test_that("lap_solve_kbest honours the forbidden sentinel on data frame input", {
+  df <- data.frame(a = c(1, 1, 2, 2), b = c(1, 2, 1, 2),
+                   cost = c(5, 99, 99, 7))
+
+  expect_equal(length(unique(lap_solve_kbest(df, k = 3, a, b, cost)$solution_id)), 2)
+  masked <- lap_solve_kbest(df, k = 3, a, b, cost, forbidden = 99)
+  expect_equal(unique(masked$solution_id), 1)
+  expect_false(any(masked$cost == 99))
+
+  sparse <- data.frame(a = c(1, 1, 2), b = c(1, 2, 1), cost = c(5, 1, 5))
+  absent <- lap_solve_kbest(sparse, k = 3, a, b, cost, forbidden = -1)
+  expect_equal(unique(absent$total_cost), 6)
+})
+
+test_that("a missing source or target id in long format is named in the error", {
+  df <- data.frame(a = c(NA, 1, 2, 2), b = c(1, 2, 1, 2), cost = c(5, 1, 1, 7))
+  expect_error(lap_solve(df, a, b, cost), "missing values")
+  expect_error(lap_solve(df, b, a, cost), "missing values")
+  expect_error(lap_solve_kbest(df, k = 2, a, b, cost), "missing values")
+})
